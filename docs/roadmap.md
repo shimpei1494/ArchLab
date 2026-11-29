@@ -8,6 +8,8 @@
 | 3 シミュレーター | React Flow と ELK.js による構成図、料金計算、通信経路 | 初期構成を編集し、同じ入力から再現可能な見積もり・経路を得られる |
 | 4 保存と配布 | プロジェクト一覧、会話・履歴、Electron Builder による arm64 配布 | macOS 実機で起動・更新・再ログインを確認し、GitHub Releases の公開条件を確定 |
 
-Phase 1 の最初の動線として、初期構成の表示、サンプル変更提案の承認、再起動後の構成と履歴の確認を実装した。Linux の仮想ディスプレイ上で Electron を起動し、初回マイグレーションとこの動線を Playwright で検証済み。macOS Apple Silicon での実行は確認待ち。Phase 0 の残課題は [Codex App Server の技術検証](codex-integration.md) を参照。
+Phase 1 の最初の動線として、初期構成の表示、サンプル変更提案の承認、再起動後の構成と履歴の確認を実装した。Linux の仮想ディスプレイ上で Electron を起動し、初回マイグレーションとこの動線を Playwright で検証済み。macOS 実機でも開発起動と保存内容の復元を利用者が確認済み。Phase 0 の残課題は [Codex App Server の技術検証](codex-integration.md) を参照。
+
+Phase 2 では料金比較カードと WAF 設定フォームを両方式で試作し、独自スキーマを採用した。グラフや警告の追加と Codex の出力との接続は今後の作業。
 
 MIT での公開、無署名ビルドの配布、Codex CLI 同梱の有無は配布判断に含める。

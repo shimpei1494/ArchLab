@@ -1,5 +1,6 @@
 import '@mantine/core/styles.css';
 import './styles.css';
+import { GenerativeUi } from './generative-ui';
 import {
   Alert, Badge, Button, Card, createTheme, Group, MantineProvider, Modal,
   Stack, Text, Title,
@@ -104,19 +105,11 @@ function Overview() {
         </div>
       </section>
       {notice && <Alert color={notice.color} role="status">{notice.text}</Alert>}
-      <Card className="proposal-card" padding="lg" withBorder>
-        <Group justify="space-between" align="center">
-          <div>
-            <Badge variant="light" mb="sm">サンプル提案</Badge>
-            <Title order={2}>CloudFront に AWS WAF を追加</Title>
-            <Text mt={6} c="dimmed">フロントエンド構成で AWS WAF を有効にします。</Text>
-          </div>
-          <Button disabled={wafEnabled} onClick={() => {
-            setNotice(null);
-            setProposal({ baseRevision: revisions[0].id, operation: { type: 'enable-waf' } });
-          }}>{wafEnabled ? '適用済み' : '変更内容を確認'}</Button>
-        </Group>
-      </Card>
+      <GenerativeUi enabled={wafEnabled} onSubmit={() => {
+        if (wafEnabled) return;
+        setNotice(null);
+        setProposal({ baseRevision: revisions[0].id, operation: { type: 'enable-waf' } });
+      }} />
       <Modal opened={proposal !== null} onClose={() => { if (!saving) setProposal(null); }} title="変更内容を確認"
         closeOnClickOutside={!saving} closeOnEscape={!saving} withCloseButton={!saving}>
         <Stack>
