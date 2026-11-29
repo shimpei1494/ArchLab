@@ -1,6 +1,6 @@
 import * as v from 'valibot';
 
-const revisionId = v.pipe(v.number(), v.safeInteger(), v.minValue(1));
+export const projectIdSchema = v.pipe(v.number(), v.safeInteger(), v.minValue(1));
 export const architectureSchema = v.strictObject({
   schemaVersion: v.literal(1),
   region: v.literal('ap-northeast-1'),
@@ -30,7 +30,8 @@ export const initialArchitecture: Architecture = {
 };
 
 export const proposalSchema = v.strictObject({
-  baseRevision: revisionId,
+  projectId: projectIdSchema,
+  baseRevision: projectIdSchema,
   operation: v.strictObject({ type: v.literal('enable-waf') }),
 });
 
@@ -43,8 +44,11 @@ export type Revision = {
   description: string;
 };
 
-export type Project = {
-  name: string;
+export const projectNameSchema = v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(80));
+
+export type ProjectSummary = { id: number; name: string };
+
+export type Project = ProjectSummary & {
   architecture: Architecture;
   revisions: [Revision, ...Revision[]];
 };
@@ -53,10 +57,14 @@ export type ApplyResult = { status: 'applied' | 'stale' | 'already-enabled'; pro
 
 export const projectChannels = {
   read: 'project:read',
+  list: 'project:list',
+  create: 'project:create',
   apply: 'project:apply',
 } as const;
 
 export interface ProjectApi {
-  read(): Promise<Project>;
+  read(id?: number): Promise<Project>;
+  list(): Promise<ProjectSummary[]>;
+  create(name: string): Promise<Project>;
   apply(proposal: Proposal): Promise<ApplyResult>;
 }

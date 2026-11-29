@@ -2,13 +2,14 @@ import '@mantine/core/styles.css';
 import './styles.css';
 import { ArchitectureDiagram } from './architecture-diagram';
 import { NetworkLab } from './network-lab';
+import { Projects } from './projects';
 import { GenerativeUi } from './generative-ui';
 import {
   Alert, Badge, Button, Card, createTheme, Group, MantineProvider, Modal,
   Stack, Text, Title,
 } from '@mantine/core';
 import {
-  createHashHistory, createRootRoute, createRoute, createRouter, Link, Outlet, RouterProvider,
+  createHashHistory, createRootRoute, createRoute, createRouter, Link, Outlet, RouterProvider, useNavigate,
 } from '@tanstack/react-router';
 import { atom, useAtom, useAtomValue } from 'jotai';
 import { useEffect, useState } from 'react';
@@ -16,6 +17,7 @@ import { createRoot } from 'react-dom/client';
 import type { Project, Proposal } from '../../shared/project';
 
 const projectAtom = atom<Project | null>(null);
+const activeProjectKey = 'archlab.active-project';
 const dateTime = new Intl.DateTimeFormat('ja-JP', { dateStyle: 'medium', timeStyle: 'short' });
 const theme = createTheme({ primaryColor: 'indigo', defaultRadius: 'md' });
 
@@ -26,7 +28,12 @@ function Shell() {
   async function loadProject() {
     setLoadFailed(false);
     try {
-      setProject(await window.project.read());
+      const lastId = Number(localStorage.getItem(activeProjectKey));
+      const id = Number.isSafeInteger(lastId) && lastId > 0 ? lastId : undefined;
+      setProject(await window.project.read(id).catch(error => {
+        if (id !== undefined) return window.project.read();
+        throw error;
+      }));
     } catch {
       setLoadFailed(true);
     }
@@ -39,6 +46,7 @@ function Shell() {
       <header className="topbar">
         <div className="brand"><span aria-hidden="true" className="brand-mark">A</span>ArchLab</div>
         <nav className="navigation" aria-label="プロジェクト">
+          <Link to="/projects">プロジェクト</Link>
           <Link to="/" activeOptions={{ exact: true }}>構成</Link>
           <Link to="/network">通信経路</Link>
           <Link to="/history">変更履歴</Link>
@@ -46,7 +54,7 @@ function Shell() {
         {project && <Badge variant="light" color="gray">{project.architecture.region}</Badge>}
       </header>
       <main className="content">
-        {project ? <Outlet /> : loadFailed ? (
+        {project ? <Outlet key={project.id} /> : loadFailed ? (
           <Alert color="red" title="プロジェクトを開けませんでした">
             <Button mt="sm" variant="default" onClick={() => void loadProject()}>再試行</Button>
           </Alert>
@@ -70,7 +78,7 @@ function Overview() {
     setSaving(true);
     try {
       const result = await window.project.apply(proposal);
-      setProject(result.project);
+      setProject(current => current?.id === result.project.id ? result.project : current);
       setProposal(null);
       setNotice(result.status === 'applied'
         ? { color: 'green', text: '変更を適用し、履歴に保存しました。' }
@@ -112,7 +120,7 @@ function Overview() {
       <GenerativeUi enabled={wafEnabled} onSubmit={() => {
         if (wafEnabled) return;
         setNotice(null);
-        setProposal({ baseRevision: revisions[0].id, operation: { type: 'enable-waf' } });
+        setProposal({ projectId: project.id, baseRevision: revisions[0].id, operation: { type: 'enable-waf' } });
       }} />
       <Modal opened={proposal !== null} onClose={() => { if (!saving) setProposal(null); }} title="変更内容を確認"
         closeOnClickOutside={!saving} closeOnEscape={!saving} withCloseButton={!saving}>
@@ -183,8 +191,22 @@ const networkRoute = createRoute({
     return project && <NetworkLab region={project.architecture.region} />;
   },
 });
+const projectsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/projects',
+  component: function ProjectList() {
+    const [project, setProject] = useAtom(projectAtom);
+    const navigate = useNavigate();
+    if (!project) return null;
+    return <Projects active={project.id} onOpen={next => {
+      localStorage.setItem(activeProjectKey, String(next.id));
+      setProject(next);
+      void navigate({ to: '/' });
+    }} />;
+  },
+});
 const router = createRouter({
-  routeTree: rootRoute.addChildren([overviewRoute, networkRoute, historyRoute]),
+  routeTree: rootRoute.addChildren([overviewRoute, networkRoute, historyRoute, projectsRoute]),
   history: createHashHistory(),
 });
 

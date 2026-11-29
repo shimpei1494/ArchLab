@@ -1,7 +1,11 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { cpSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { _electron, expect, test } from '@playwright/test';
+import { drizzle } from 'drizzle-orm/node-sqlite';
+import { migrate } from 'drizzle-orm/node-sqlite/migrator';
+import { initialArchitecture } from '../src/shared/project';
 
 test('OpenUI Lang validates, approves and saves a proposal across desktop restarts', async () => {
   test.setTimeout(60_000);
@@ -59,7 +63,7 @@ test('OpenUI Lang validates, approves and saves a proposal across desktop restar
 
       const invalidRequest = await page.evaluate(async () => {
         try {
-          await window.project.apply({ baseRevision: 1, operation: { type: 'unsupported' as 'enable-waf' } });
+          await window.project.apply({ projectId: 1, baseRevision: 1, operation: { type: 'unsupported' as 'enable-waf' } });
           return 'accepted';
         } catch {
           return 'rejected';
@@ -75,6 +79,7 @@ test('OpenUI Lang validates, approves and saves a proposal across desktop restar
       await expect(page.getByRole('button', { name: '適用済み' })).toBeDisabled();
       await expect(page.getByTestId('waf-delta')).toHaveText('$0.00');
       const retry = await page.evaluate(() => window.project.apply({
+        projectId: 1,
         baseRevision: 1,
         operation: { type: 'enable-waf' },
       }));
@@ -134,6 +139,61 @@ test('streams a Codex form and enables it only after generation succeeds', async
       await expect(page.getByText('AWS WAF 有効')).toBeVisible();
     } finally {
       await electron.close();
+    }
+  } finally {
+    rmSync(profile, { recursive: true, force: true });
+  }
+});
+
+test('migrates a saved project and keeps new projects and their revisions separate', async () => {
+  test.setTimeout(60_000);
+  const profile = mkdtempSync(join(tmpdir(), 'archlab-projects-e2e-'));
+  const launch = () => _electron.launch({ args: ['.', `--user-data-dir=${profile}`], timeout: 15_000 });
+  try {
+    const baseline = '20261129091943_initial';
+    const migrations = join(profile, 'legacy-migrations');
+    cpSync(join('drizzle', baseline), join(migrations, baseline), { recursive: true });
+    {
+      using db = new DatabaseSync(join(profile, 'archlab.sqlite'));
+      migrate(drizzle({ client: db }), { migrationsFolder: migrations });
+      const insert = db.prepare('INSERT INTO revisions (id, parent_id, architecture, created_at, description) VALUES (?, ?, ?, ?, ?)');
+      insert.run(1, null, JSON.stringify(initialArchitecture), '2026-11-29T00:00:00Z', '旧版で作成');
+      const updated = { ...initialArchitecture, frontend: { ...initialArchitecture.frontend, wafEnabled: true } };
+      insert.run(2, 1, JSON.stringify(updated), '2026-11-29T01:00:00Z', '旧版で WAF を有効化');
+    }
+
+    const first = await launch();
+    try {
+      const page = await first.firstWindow();
+      await expect(page.getByText('AWS WAF 有効')).toBeVisible();
+      await page.getByRole('link', { name: '変更履歴' }).click();
+      await expect(page.getByText('旧版で WAF を有効化')).toBeVisible();
+      await expect(page.getByText('旧版で作成')).toBeVisible();
+
+      await page.getByRole('link', { name: 'プロジェクト' }).click();
+      await page.getByRole('textbox', { name: 'プロジェクト名' }).fill('比較用');
+      await page.getByRole('button', { name: '初期構成から作成' }).click();
+      await expect(page.getByRole('heading', { name: '比較用' })).toBeVisible();
+      await expect(page.getByText('AWS WAF 無効')).toBeVisible();
+      await page.getByRole('link', { name: '変更履歴' }).click();
+      await expect(page.getByRole('listitem')).toHaveCount(1);
+      await expect(page.getByText('旧版で WAF を有効化')).toHaveCount(0);
+    } finally {
+      await first.close();
+    }
+
+    const second = await launch();
+    try {
+      const page = await second.firstWindow();
+      await expect(page.getByRole('heading', { name: '比較用' })).toBeVisible();
+      await page.getByRole('link', { name: 'プロジェクト' }).click();
+      const saved = page.getByRole('listitem').filter({ hasText: '東京リージョンの基本構成' });
+      await saved.getByRole('button', { name: '開く' }).click();
+      await expect(page.getByText('AWS WAF 有効')).toBeVisible();
+      await page.getByRole('link', { name: '変更履歴' }).click();
+      await expect(page.getByRole('listitem')).toHaveCount(2);
+    } finally {
+      await second.close();
     }
   } finally {
     rmSync(profile, { recursive: true, force: true });

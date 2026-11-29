@@ -3,7 +3,9 @@ import { codexChannels, type CodexApi } from '../shared/codex';
 import { projectChannels, type ProjectApi } from '../shared/project';
 
 const project: ProjectApi = {
-  read: () => ipcRenderer.invoke(projectChannels.read),
+  read: (id) => ipcRenderer.invoke(projectChannels.read, id),
+  list: () => ipcRenderer.invoke(projectChannels.list),
+  create: (name) => ipcRenderer.invoke(projectChannels.create, name),
   apply: (proposal) => ipcRenderer.invoke(projectChannels.apply, proposal),
 };
 

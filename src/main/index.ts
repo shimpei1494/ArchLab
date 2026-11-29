@@ -30,9 +30,17 @@ async function start() {
     if (url.href !== renderer.href) throw new Error('Untrusted project IPC URL');
   }
 
-  ipcMain.handle(projectChannels.read, (event) => {
+  ipcMain.handle(projectChannels.read, (event, id: unknown) => {
     assertSender(event);
-    return store.read();
+    return store.read(id);
+  });
+  ipcMain.handle(projectChannels.list, (event) => {
+    assertSender(event);
+    return store.list();
+  });
+  ipcMain.handle(projectChannels.create, (event, name: unknown) => {
+    assertSender(event);
+    return store.create(name);
   });
   ipcMain.handle(projectChannels.apply, (event, proposal: unknown) => {
     assertSender(event);
