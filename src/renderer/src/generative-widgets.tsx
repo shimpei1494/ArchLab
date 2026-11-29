@@ -27,22 +27,22 @@ export function WafEstimate({ enabled }: { enabled: boolean }) {
   );
 }
 
-export function WafForm({ enabled, onSubmit }: { enabled: boolean; onSubmit: () => void }) {
+export function WafForm({ enabled, onSubmit, readOnly = false }: { enabled: boolean; onSubmit: () => void; readOnly?: boolean }) {
   const [activate, setActivate] = useState(false);
   return (
     <Card className="proposal-card" padding="lg" withBorder>
       <form onSubmit={event => {
         event.preventDefault();
-        if (activate && !enabled) onSubmit();
+        if (activate && !enabled && !readOnly) onSubmit();
       }}>
         <Stack gap="sm">
           <Title order={3}>WAF 設定</Title>
           <label>
-            <input type="checkbox" checked={enabled || activate} disabled={enabled}
+            <input type="checkbox" checked={enabled || activate} disabled={enabled || readOnly}
               onChange={event => setActivate(event.currentTarget.checked)} />
             {' '}CloudFront の AWS WAF を有効にする
           </label>
-          <Button type="submit" disabled={enabled || !activate} style={{ alignSelf: 'start' }}>
+          <Button type="submit" disabled={enabled || readOnly || !activate} style={{ alignSelf: 'start' }}>
             {enabled ? '適用済み' : '変更内容を確認'}
           </Button>
         </Stack>

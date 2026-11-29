@@ -2,6 +2,8 @@ import { app, BrowserWindow, dialog, ipcMain, type IpcMainInvokeEvent } from 'el
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { codexChannels, type GenerationResult } from '../shared/codex';
+import { generateWafForm } from './codex-generation';
 import { projectChannels } from '../shared/project';
 import { openProjectStore } from './project-store';
 
@@ -37,6 +39,35 @@ async function start() {
     return store.apply(proposal);
   });
 
+  let generation: AbortController | undefined;
+  ipcMain.handle(codexChannels.generate, async (event): Promise<GenerationResult> => {
+    assertSender(event);
+    if (generation) return { status: 'failed' };
+    const controller = new AbortController();
+    generation = controller;
+    try {
+      return await generateWafForm(
+        join(dataPath, 'codex-workspace'),
+        join(app.getAppPath(), '.archlab-poc', 'codex'),
+        controller.signal,
+        source => {
+          if (!controller.signal.aborted && !event.sender.isDestroyed()) {
+            event.sender.send(codexChannels.preview, source);
+          }
+        },
+      );
+    } catch {
+      return { status: 'failed' };
+    } finally {
+      generation = undefined;
+    }
+  });
+  ipcMain.handle(codexChannels.cancel, (event) => {
+    assertSender(event);
+    generation?.abort();
+  });
+  app.once('before-quit', () => generation?.abort());
+
   async function openWindow() {
     if (window) return;
     const next = new BrowserWindow({
@@ -59,7 +90,10 @@ async function start() {
     next.webContents.on('will-redirect', (event) => event.preventDefault());
     next.webContents.session.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
     next.webContents.session.setPermissionCheckHandler(() => false);
-    next.once('closed', () => { window = null; });
+    next.once('closed', () => {
+      generation?.abort();
+      window = null;
+    });
     await next.loadURL(renderer.href);
   }
 

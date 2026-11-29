@@ -31,3 +31,10 @@ App Server の詳細は検証に使った CLI から `codex app-server generate-
 - [OpenAI 利用規約](https://openai.com/policies/terms-of-use/)
 - [OpenAI Services Agreement](https://openai.com/policies/services-agreement/)
 - [Codex CLI のライセンス](https://github.com/openai/codex/blob/main/LICENSE)
+
+
+## デスクトップでの WAF フォーム生成
+
+開発版のアプリは PoC と同じ `.archlab-poc/codex/` のログイン状態を利用する。Main から独立した App Server を起動し、Web 検索を無効にした一時スレッドに WAF フォーム用の固定指示を送る。料金やプロジェクトの保存データはリクエストに含めない。フォームの生成と構成変更の承認は別の操作として扱う。
+
+Linux の Electron で模擬 App Server を使い、差分受信、生成中の操作制限、停止、完了後の承認と保存を確認した。実 CLI ではアカウント状態の取得まで確認済み。ChatGPT にログインした状態での生成は未検証。

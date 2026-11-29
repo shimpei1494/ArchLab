@@ -17,6 +17,10 @@ npm run dev
 
 ビルドしたアプリは `npm run build` のあと `npm start` で起動できます。承認・保存・再起動の動線は `npm run test:e2e` で検証できます。画面のない Linux では Xvfb などの仮想ディスプレイ上で実行します。
 
+## Codex で設定フォームを生成
+
+Codex CLI を利用できるターミナルで、リポジトリのルートから `npm run probe:codex -- login` を実行し、同じ端末のブラウザで ChatGPT にサインインします。次に `npm run dev` でアプリを開き、「Codex でフォームを生成」を選びます。生成対象は WAF 設定フォームです。初期表示は引き続きローカルのサンプルで確認できます。
+
 ## Phase 0 PoC の実行
 
 Node.js 24、npm、PATH 上の Codex CLI が必要です。検証時の CLI は `0.172.0-alpha.2` です。別のバイナリを試す場合は `ARCHLAB_CODEX_BIN` に絶対パスを指定できます。

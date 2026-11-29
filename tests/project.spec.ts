@@ -72,3 +72,40 @@ test('OpenUI Lang validates, approves and saves a proposal across desktop restar
     rmSync(profile, { recursive: true, force: true });
   }
 });
+
+test('streams a Codex form and enables it only after generation succeeds', async () => {
+  test.skip(process.platform === 'win32', 'The CLI fixture uses a Unix shebang');
+  const profile = mkdtempSync(join(tmpdir(), 'archlab-codex-e2e-'));
+  try {
+    const electron = await _electron.launch({
+      args: ['.', `--user-data-dir=${profile}`],
+      env: { ...process.env, ARCHLAB_CODEX_BIN: join(process.cwd(), 'tests/fixtures/codex-app-server.mjs') },
+      timeout: 15_000,
+    });
+    try {
+      const page = await electron.firstWindow();
+      const form = page.getByRole('checkbox', { name: 'CloudFront の AWS WAF を有効にする' });
+      const generate = page.getByRole('button', { name: 'Codex でフォームを生成' });
+      await generate.click();
+      await expect(form).toBeDisabled();
+      await page.getByRole('button', { name: '生成を停止' }).click();
+      await expect(page.getByText('生成を停止しました。')).toBeVisible();
+      await expect(form).toBeEnabled();
+
+      await generate.click();
+      await expect(form).toBeDisabled();
+      await expect(page.getByText('Codex からフォーム定義を受信しました。')).toBeVisible();
+      await expect(form).toBeEnabled();
+      await form.check();
+      await page.getByRole('button', { name: '変更内容を確認' }).click();
+      await expect(page.getByRole('dialog')).toBeVisible();
+      await expect(page.getByText('AWS WAF 無効')).toBeVisible();
+      await page.getByRole('button', { name: '承認して適用' }).click();
+      await expect(page.getByText('AWS WAF 有効')).toBeVisible();
+    } finally {
+      await electron.close();
+    }
+  } finally {
+    rmSync(profile, { recursive: true, force: true });
+  }
+});
