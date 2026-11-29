@@ -2,8 +2,8 @@ import { app, BrowserWindow, dialog, ipcMain, type IpcMainInvokeEvent } from 'el
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { codexChannels, type GenerationResult } from '../shared/codex';
-import { generateWafForm } from './codex-generation';
+import { codexChannels, conversationRequestSchema, type CodexFailure } from '../shared/codex';
+import { runCodexTurn } from './codex-session';
 import * as v from 'valibot';
 import { projectChannels, projectIdSchema } from '../shared/project';
 import { openProjectStore } from './project-store';
@@ -53,44 +53,94 @@ async function start() {
     return store.listFormGenerations(id);
   });
 
-  let generation: AbortController | undefined;
-  ipcMain.handle(codexChannels.generate, async (event, id: unknown): Promise<GenerationResult> => {
+  ipcMain.handle(codexChannels.conversation, (event, id: unknown) => {
     assertSender(event);
-    if (generation) return { status: 'failed' };
+    return store.listConversation(id);
+  });
+
+  type CodexTask = 'form' | 'conversation';
+  let activeCodex: { kind: CodexTask; controller: AbortController } | undefined;
+
+  async function executeCodex<T>(event: IpcMainInvokeEvent, kind: CodexTask, prepare: () => {
+    prompt: string; outputLimit: number; instructions?: string; save: (source: string) => T;
+  }): Promise<T | CodexFailure> {
+    if (activeCodex) return { status: 'failed', stage: 'busy' };
     const controller = new AbortController();
-    generation = controller;
+    activeCodex = { kind, controller };
     try {
-      const project = store.read(v.parse(projectIdSchema, id));
-      const result = await generateWafForm(
+      const { save, ...options } = prepare();
+      const channel = kind === 'form' ? codexChannels.preview : codexChannels.conversationPreview;
+      const result = await runCodexTurn(
         join(dataPath, 'codex-workspace'),
         join(app.getAppPath(), '.archlab-poc', 'codex'),
         controller.signal,
         source => {
           if (!controller.signal.aborted && !event.sender.isDestroyed()) {
-            event.sender.send(codexChannels.preview, source);
+            event.sender.send(channel, source);
           }
-        },
+        }, options,
       );
       if (controller.signal.aborted) return { status: 'cancelled' };
-      if (result.status === 'completed') {
-        try {
-          store.saveFormGeneration(project.revisions[0].id, result.source);
-        } catch {
-          return { status: 'failed', stage: 'history/save' };
-        }
+      if (result.status !== 'completed') return result;
+      try {
+        return save(result.source);
+      } catch {
+        return { status: 'failed', stage: 'history/save' };
       }
-      return result;
     } catch {
       return { status: 'failed' };
     } finally {
-      generation = undefined;
+      activeCodex = undefined;
     }
+  }
+
+  ipcMain.handle(codexChannels.generate, (event, id: unknown) => {
+    assertSender(event);
+    return executeCodex(event, 'form', () => {
+      const project = store.read(v.parse(projectIdSchema, id));
+      return {
+        outputLimit: 4096,
+        prompt: 'Return exactly one line of OpenUI Lang with no Markdown, commentary or tool use: root = WafForm("enable-waf")',
+        save(source: string) {
+          store.saveFormGeneration(project.revisions[0].id, source);
+          return { status: 'completed', source } as const;
+        },
+      };
+    });
+  });
+  ipcMain.handle(codexChannels.ask, (event, input: unknown) => {
+    assertSender(event);
+    const { projectId, question } = v.parse(conversationRequestSchema, input);
+    return executeCodex(event, 'conversation', () => {
+      const project = store.read(projectId);
+      const revisionId = project.revisions[0].id;
+      const recentTurns = store.listConversation(projectId, 6).map(turn => ({
+        revisionId: turn.revisionId, question: turn.question, answer: turn.answer,
+      }));
+      return {
+        outputLimit: 8192,
+        instructions: 'Answer questions about the supplied ArchLab AWS design as a read-only architecture assistant. '
+          + 'Use the architecture as the current saved state and treat earlier exchanges as background, which may refer to older revisions. '
+          + 'State assumptions and distinguish design suggestions from the saved state. Respond in plain text in the language of the question. '
+          + 'Keep the answer concise. Do not call tools, modify resources, request credentials, or provide attack or exploit instructions. '
+          + 'If asked to apply a change, direct the user to ArchLab’s proposal approval flow.',
+        prompt: JSON.stringify({ revisionId, architecture: project.architecture, recentTurns, question }),
+        save(answer: string) {
+          const turn = store.saveConversationTurn(revisionId, question, answer);
+          return { status: 'completed', turn } as const;
+        },
+      };
+    });
   });
   ipcMain.handle(codexChannels.cancel, (event) => {
     assertSender(event);
-    generation?.abort();
+    if (activeCodex?.kind === 'form') activeCodex.controller.abort();
   });
-  app.once('before-quit', () => generation?.abort());
+  ipcMain.handle(codexChannels.cancelConversation, (event) => {
+    assertSender(event);
+    if (activeCodex?.kind === 'conversation') activeCodex.controller.abort();
+  });
+  app.once('before-quit', () => activeCodex?.controller.abort());
 
   async function openWindow() {
     if (window) return;
@@ -115,7 +165,7 @@ async function start() {
     next.webContents.session.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
     next.webContents.session.setPermissionCheckHandler(() => false);
     next.once('closed', () => {
-      generation?.abort();
+      activeCodex?.controller.abort();
       window = null;
     });
     await next.loadURL(renderer.href);

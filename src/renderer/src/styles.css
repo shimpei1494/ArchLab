@@ -70,6 +70,8 @@ body {
 .resource-tag { margin-top: 8px; }
 .proposal-card { background: #f0f3ff; border-color: #cfd8fb; }
 .history { display: grid; gap: 12px; list-style: none; padding: 0; margin: 0; }
+.conversation-transcript { max-height: min(56vh, 36rem); overflow-y: auto; }
+.conversation-text { white-space: pre-wrap; overflow-wrap: anywhere; }
 
 @media (max-width: 730px) {
   .resource-grid { grid-template-columns: 1fr; }

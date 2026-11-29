@@ -12,7 +12,7 @@ import {
   type ApplyResult,
   type Project,
 } from '../shared/project';
-import { formGenerations, projects, revisions } from './schema';
+import { conversationTurns, formGenerations, projects, revisions } from './schema';
 
 export function openProjectStore(path: string, migrationsFolder: string) {
   const connection = new DatabaseSync(path);
@@ -109,6 +109,25 @@ export function openProjectStore(path: string, migrationsFolder: string) {
           .where(eq(revisions.projectId, id))
           .orderBy(desc(formGenerations.id))
           .all();
+      },
+      saveConversationTurn(revisionId: number, question: string, answer: string) {
+        return db.insert(conversationTurns).values({
+          revisionId, question, answer, createdAt: new Date().toISOString(),
+        }).returning().get();
+      },
+      listConversation(input: unknown, recentLimit?: number) {
+        const id = v.parse(projectIdSchema, input);
+        const query = db.select({
+          id: conversationTurns.id,
+          revisionId: conversationTurns.revisionId,
+          question: conversationTurns.question,
+          answer: conversationTurns.answer,
+          createdAt: conversationTurns.createdAt,
+        }).from(conversationTurns)
+          .innerJoin(revisions, eq(conversationTurns.revisionId, revisions.id))
+          .where(eq(revisions.projectId, id));
+        if (recentLimit === undefined) return query.orderBy(asc(conversationTurns.id)).all();
+        return query.orderBy(desc(conversationTurns.id)).limit(recentLimit).all().reverse();
       },
       close: () => connection.close(),
     };

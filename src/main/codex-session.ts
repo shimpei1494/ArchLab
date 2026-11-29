@@ -14,10 +14,10 @@ const envelope = v.object({
   result: v.optional(v.unknown()),
   error: v.optional(v.unknown()),
 });
-const outputLimit = 4096;
 
-export async function generateWafForm(
+export async function runCodexTurn(
   workspace: string, codexHome: string, signal: AbortSignal, preview: (source: string) => void,
+  { prompt, outputLimit, instructions }: { prompt: string; outputLimit: number; instructions?: string },
 ): Promise<GenerationResult> {
   if (signal.aborted) return { status: 'cancelled' };
   mkdirSync(workspace, { recursive: true, mode: 0o700 });
@@ -30,6 +30,9 @@ export async function generateWafForm(
     'app-server', '--listen', 'stdio://',
     '-c', 'cli_auth_credentials_store="file"',
     '-c', 'web_search="disabled"',
+    '-c', 'mcp_servers={}',
+    '--disable', 'apps', '--disable', 'plugins', '--disable', 'hooks',
+    '--disable', 'multi_agent', '--disable', 'multi_agent_v2',
   ], { cwd: workspace, env: environment, stdio: ['pipe', 'pipe', 'ignore'] });
   const lines = createInterface({ input: child.stdout });
   const pending = new Map<number, { resolve: (result: unknown) => void; reject: (error: Error) => void }>();
@@ -37,13 +40,19 @@ export async function generateWafForm(
   let stage = 'initialize';
   let threadId: string | undefined;
   let turnId: string | undefined;
+  let settled = false;
   const items = new Map<string, string>();
   const events: v.InferOutput<typeof envelope>[] = [];
   let finalText: string | undefined;
   const send = (message: object) => child.stdin.write(JSON.stringify(message) + '\n');
 
-  let finish!: (result: GenerationResult) => void;
-  const completion = new Promise<GenerationResult>(resolve => { finish = resolve; });
+  let resolveCompletion!: (result: GenerationResult) => void;
+  const completion = new Promise<GenerationResult>(resolve => { resolveCompletion = resolve; });
+  function finish(result: GenerationResult) {
+    if (settled) return;
+    settled = true;
+    resolveCompletion(result);
+  }
   const fail = (failedStage = stage, code?: number) => finish({ status: 'failed', stage: failedStage, code });
   function cancel() {
     if (turnId) send({ id: ++id, method: 'turn/interrupt', params: { threadId, turnId } });
@@ -59,7 +68,7 @@ export async function generateWafForm(
   child.stdin.on('error', () => fail());
 
   function notify({ method, params }: v.InferOutput<typeof envelope>) {
-    if (!params || params.threadId !== threadId) return;
+    if (settled || !params || params.threadId !== threadId) return;
     if (!turnId) {
       if (events.length < 128) events.push({ method, params });
       else fail();
@@ -73,17 +82,18 @@ export async function generateWafForm(
       preview(source);
     } else if (method === 'item/completed') {
       const item = v.parse(record, params.item);
-      if (item.type === 'agentMessage' && typeof item.text === 'string') finalText = item.text;
+      if (item.type === 'agentMessage' && item.phase !== 'commentary' && typeof item.text === 'string') finalText = item.text;
     } else if (method === 'turn/completed') {
       const turn = v.parse(v.object({ id: v.string(), status: v.string() }), params.turn);
       if (turn.id !== turnId) return;
-      if (turn.status === 'completed' && finalText && finalText.length <= outputLimit) {
+      if (turn.status === 'completed' && finalText?.trim() && finalText.length <= outputLimit) {
         finish({ status: 'completed', source: finalText });
       } else fail();
     }
   }
 
   lines.on('line', line => {
+    if (settled) return;
     try {
       const message = v.parse(envelope, JSON.parse(line));
       if (message.method && message.id !== undefined) {
@@ -118,13 +128,12 @@ export async function generateWafForm(
     if (account?.type !== 'chatgpt') return finish({ status: 'login-required' });
     const { thread } = v.parse(v.object({ thread: idSchema }), await request('thread/start', {
       cwd: workspace, ephemeral: true, sandbox: 'read-only', approvalPolicy: 'never', environments: [],
+      developerInstructions: instructions,
     }));
     threadId = thread.id;
     const { turn } = v.parse(v.object({ turn: idSchema }), await request('turn/start', {
       threadId,
-      input: [{ type: 'text', text_elements: [], text:
-        'Return exactly one line of OpenUI Lang with no Markdown, commentary or tool use: root = WafForm("enable-waf")',
-      }],
+      input: [{ type: 'text', text_elements: [], text: prompt }],
     }));
     turnId = turn.id;
     stage = 'turn/completed';

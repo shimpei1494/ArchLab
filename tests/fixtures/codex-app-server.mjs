@@ -4,7 +4,7 @@ import { createInterface } from 'node:readline';
 const threadId = 'waf-thread';
 const turnId = 'waf-turn';
 const itemId = 'waf-form';
-const source = 'root = WafForm("enable-waf")';
+const form = 'root = WafForm("enable-waf")';
 const lines = createInterface({ input: process.stdin });
 const send = (message) => process.stdout.write(JSON.stringify(message) + '\n');
 const notify = (method, params) => send({ method, params: { threadId, turnId, ...params } });
@@ -26,6 +26,13 @@ lines.on('line', line => {
   }[method];
 
   if (method === 'turn/start') {
+    let source = form;
+    if (params.input[0].text.startsWith('{')) {
+      const { architecture, revisionId, recentTurns } = JSON.parse(params.input[0].text);
+      const waf = architecture.frontend.wafEnabled ? '有効' : '無効';
+      source = `Revision ${revisionId} の WAF は${waf}です。`;
+      if (recentTurns.length) source += ` 前の質問「${recentTurns.at(-1).question}」を参照しました。`;
+    }
     notify('item/agentMessage/delta', { itemId, delta: source });
     setTimeout(() => {
       notify('item/completed', { item: { type: 'agentMessage', text: source } });

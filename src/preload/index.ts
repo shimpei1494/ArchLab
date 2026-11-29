@@ -11,15 +11,21 @@ const project: ProjectApi = {
 
 contextBridge.exposeInMainWorld('project', project);
 
+function subscribe(channel: string, listener: (source: string) => void) {
+  const preview = (_event: IpcRendererEvent, source: string) => listener(source);
+  ipcRenderer.on(channel, preview);
+  return () => ipcRenderer.removeListener(channel, preview);
+}
+
 const codex: CodexApi = {
   generate: (projectId) => ipcRenderer.invoke(codexChannels.generate, projectId),
   history: (projectId) => ipcRenderer.invoke(codexChannels.history, projectId),
   cancel: () => ipcRenderer.invoke(codexChannels.cancel),
-  onPreview(listener) {
-    const preview = (_event: IpcRendererEvent, source: string) => listener(source);
-    ipcRenderer.on(codexChannels.preview, preview);
-    return () => ipcRenderer.removeListener(codexChannels.preview, preview);
-  },
+  onPreview: (listener) => subscribe(codexChannels.preview, listener),
+  ask: (request) => ipcRenderer.invoke(codexChannels.ask, request),
+  conversation: (id) => ipcRenderer.invoke(codexChannels.conversation, id),
+  cancelConversation: () => ipcRenderer.invoke(codexChannels.cancelConversation),
+  onConversationPreview: (listener) => subscribe(codexChannels.conversationPreview, listener),
 };
 
 contextBridge.exposeInMainWorld('codex', codex);

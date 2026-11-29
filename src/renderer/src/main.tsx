@@ -5,6 +5,7 @@ import { NetworkLab } from './network-lab';
 import { Projects } from './projects';
 import { GenerationHistory } from './generation-history';
 import { GenerativeUi } from './generative-ui';
+import { Conversation } from './conversation';
 import {
   Alert, Badge, Button, Card, createTheme, Group, MantineProvider, Modal,
   Stack, Text, Title,
@@ -50,6 +51,7 @@ function Shell() {
           <Link to="/projects">プロジェクト</Link>
           <Link to="/" activeOptions={{ exact: true }}>構成</Link>
           <Link to="/network">通信経路</Link>
+          <Link to="/conversation">会話</Link>
           <Link to="/history">変更履歴</Link>
         </nav>
         {project && <Badge variant="light" color="gray">{project.architecture.region}</Badge>}
@@ -185,6 +187,14 @@ function History() {
 const rootRoute = createRootRoute({ component: Shell, notFoundComponent: () => <Text>ページが見つかりません。</Text> });
 const overviewRoute = createRoute({ getParentRoute: () => rootRoute, path: '/', component: Overview });
 const historyRoute = createRoute({ getParentRoute: () => rootRoute, path: '/history', component: History });
+const conversationRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/conversation',
+  component: function ProjectConversation() {
+    const project = useAtomValue(projectAtom);
+    return project && <Conversation project={project} />;
+  },
+});
 const networkRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/network',
@@ -208,7 +218,7 @@ const projectsRoute = createRoute({
   },
 });
 const router = createRouter({
-  routeTree: rootRoute.addChildren([overviewRoute, networkRoute, historyRoute, projectsRoute]),
+  routeTree: rootRoute.addChildren([overviewRoute, networkRoute, conversationRoute, historyRoute, projectsRoute]),
   history: createHashHistory(),
 });
 

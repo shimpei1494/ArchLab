@@ -3,6 +3,7 @@ import { createParser } from '@openuidev/lang-core';
 import { createLibrary, defineComponent, Renderer, useIsStreaming } from '@openuidev/react-lang';
 import { createContext, useContext, useEffect, useMemo, useState } from 'react';
 import { z } from 'zod';
+import { codexFailureMessage } from './codex-notice';
 import { InvalidDefinition, WafEstimate, WafForm, wafOperation } from './generative-widgets';
 
 type WafContext = { enabled: boolean; onSubmit: () => void };
@@ -81,15 +82,7 @@ export function GenerativeUi({ projectId, enabled, onSubmit }: WafContext & { pr
       if (result.status === 'completed') {
         setSource(result.source);
         setNotice('Codex からフォーム定義を受信しました。');
-      } else if (result.status === 'login-required') setNotice('先にターミナルで npm run probe:codex -- login を実行してください。');
-      else if (result.status === 'unavailable') setNotice('Codex CLI が見つかりません。未インストールの場合は npm install -g @openai/codex を実行してください。インストール済みの場合は PATH または ARCHLAB_CODEX_BIN を確認し、同じターミナルからアプリを起動してください。');
-      else if (result.status === 'cancelled') setNotice('生成を停止しました。');
-      else if (result.status === 'failed') {
-        const detail = [result.stage, result.code].filter(value => value !== undefined).join(' / ');
-        setNotice(detail
-          ? `Codex でフォームを生成できませんでした（${detail}）。`
-          : 'Codex でフォームを生成できませんでした。');
-      }
+      } else setNotice(codexFailureMessage(result, 'フォームを生成'));
     } catch {
       setNotice('Codex でフォームを生成できませんでした。');
     } finally {

@@ -20,3 +20,11 @@ export const formGenerations = sqliteTable('form_generations', {
   source: text('source').notNull(),
   createdAt: text('created_at').notNull(),
 }, table => [index('form_generations_revision_idx').on(table.revisionId)]);
+
+export const conversationTurns = sqliteTable('conversation_turns', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  revisionId: integer('revision_id').notNull().references(() => revisions.id),
+  question: text('question').notNull(),
+  answer: text('answer').notNull(),
+  createdAt: text('created_at').notNull(),
+}, table => [index('conversation_turns_revision_idx').on(table.revisionId)]);

@@ -222,3 +222,83 @@ test('migrates a saved project and keeps new projects and their revisions separa
     rmSync(profile, { recursive: true, force: true });
   }
 });
+
+test('streams and restores a project conversation without applying changes', async () => {
+  test.setTimeout(60_000);
+  test.skip(process.platform === 'win32', 'The CLI fixture uses a Unix shebang');
+  const profile = mkdtempSync(join(tmpdir(), 'archlab-conversation-e2e-'));
+  const launch = () => _electron.launch({
+    args: ['.', `--user-data-dir=${profile}`],
+    env: { ...process.env, ARCHLAB_CODEX_BIN: join(process.cwd(), 'tests/fixtures/codex-app-server.mjs') },
+    timeout: 15_000,
+  });
+  const initialQuestion = 'WAF の状態を教えてください。<b>確認</b>';
+  try {
+    const first = await launch();
+    try {
+      const page = await first.firstWindow();
+      await page.getByRole('link', { name: '会話' }).click();
+      await expect(page.getByText('このプロジェクトには会話履歴がありません。')).toBeVisible();
+      const question = page.getByRole('textbox', { name: '質問' });
+      const submit = page.getByRole('button', { name: '送信' });
+      await question.fill('   ');
+      await expect(submit).toBeDisabled();
+      await expect(page.evaluate(async () => {
+        try {
+          await window.codex.ask({ projectId: 1, question: 'a'.repeat(2001) });
+          return 'accepted';
+        } catch {
+          return 'rejected';
+        }
+      })).resolves.toBe('rejected');
+
+      await question.fill('停止する質問');
+      await submit.click();
+      await expect(page.getByText('Revision 1 の WAF は無効です。')).toBeVisible();
+      await page.getByRole('button', { name: '回答を停止' }).click();
+      await expect(page.getByText('生成を停止しました。')).toBeVisible();
+      await expect(question).toHaveValue('停止する質問');
+      await expect(page.getByText('このプロジェクトには会話履歴がありません。')).toBeVisible();
+
+      await question.fill(initialQuestion);
+      await submit.click();
+      await expect(page.getByText('Revision 1 の WAF は無効です。')).toBeVisible();
+      await expect(question).toHaveValue('');
+      const transcript = page.getByRole('region', { name: '会話履歴' });
+      await expect(transcript.getByText(initialQuestion)).toBeVisible();
+      await expect(transcript.locator('b')).toHaveCount(0);
+      const project = await page.evaluate(() => window.project.read());
+      expect(project.architecture.frontend.wafEnabled).toBe(false);
+      expect(project.revisions).toHaveLength(1);
+    } finally {
+      await first.close();
+    }
+
+    const restarted = await launch();
+    try {
+      const page = await restarted.firstWindow();
+      await page.getByRole('checkbox', { name: 'CloudFront の AWS WAF を有効にする' }).check();
+      await page.getByRole('button', { name: '変更内容を確認' }).click();
+      await page.getByRole('button', { name: '承認して適用' }).click();
+      await expect(page.getByText('AWS WAF 有効')).toBeVisible();
+      await page.getByRole('link', { name: '会話' }).click();
+      await expect(page.getByText(initialQuestion)).toBeVisible();
+      const question = page.getByRole('textbox', { name: '質問' });
+      await question.fill('前の質問について、今の状態は？');
+      await page.getByRole('button', { name: '送信' }).click();
+      await expect(page.getByText(`Revision 2 の WAF は有効です。 前の質問「${initialQuestion}」を参照しました。`)).toBeVisible();
+      await expect(question).toHaveValue('');
+
+      await page.getByRole('link', { name: 'プロジェクト' }).click();
+      await page.getByRole('textbox', { name: 'プロジェクト名' }).fill('会話のない構成');
+      await page.getByRole('button', { name: '初期構成から作成' }).click();
+      await expect(page.getByRole('heading', { name: '会話のない構成' })).toBeVisible();
+      await page.getByRole('link', { name: '会話' }).click();
+      await expect(page.getByText('このプロジェクトには会話履歴がありません。')).toBeVisible();
+    } finally {
+      await restarted.close();
+    }
+  } finally {
+    rmSync(profile, { recursive: true, force: true });
+  }
+});
