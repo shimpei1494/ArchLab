@@ -1,0 +1,33 @@
+# Codex App Server の技術検証
+
+## 公式資料と実行結果
+
+| 機能 | 公式資料・プロトコルでの確認 | 実行結果 |
+| --- | --- | --- |
+| ローカル接続 | stdio の JSONL、`initialize`、`initialized`、`account/read` | Codex CLI 0.172.0-alpha.2 で成功。未ログイン状態を取得 |
+| ChatGPT 認証 | managed OAuth の `account/login/start` と `account/login/completed`。Codex が認証情報を管理 | 正式な認証 URL の発行を確認。ブラウザでのログイン完了と再利用は未検証 |
+| 会話とストリーミング | `thread/start`、`turn/start`、`item/agentMessage/delta`、`turn/completed` | 認証済み実行待ち。PoC は試行ごとに一時スレッドを作る |
+| 独自ツール | `dynamicTools` と `item/tool/call`。実験的 API の opt-in が必要 | 固定デモ構成を返す読み取り専用ツールを実装。モデルによる呼び出しは未検証 |
+| 構造化出力 | `turn/start.outputSchema` はターン単位の JSON Schema | 完成メッセージを Valibot で検証する PoC を実装。モデル出力は未検証 |
+| Web 検索 | `web_search` 設定と `webSearch` スレッド項目。利用可否には環境・ワークスペースの設定が関わる | live 検索モードで AWS の公式料金ページを要求する PoC を実装。実検索は未検証 |
+| キャンセル | `turn/interrupt` と終了通知 | 割り込みと終了状態の確認を実装。モデル実行中の挙動は未検証 |
+| SQLite | Electron 42 は Node.js 24 系を内蔵。Drizzle 1.0.0-beta.22 は `drizzle-orm/node-sqlite` を公開 | Linux x86_64 の Electron 42.11.18、Node 24.19.0、SQLite 3.53.3 で書き込み・再オープン・読み取りに成功。macOS arm64 と Main Process の起動は未検証 |
+
+App Server の詳細は検証に使った CLI から `codex app-server generate-ts --experimental --out <directory>` で生成した定義と、公式リポジトリの公開資料を照合した。運用時にサポートする CLI バージョンは、安定版で同じ試験を行って確定する。
+
+- [App Server 公開ドキュメント](https://developers.openai.com/codex/app-server)
+- [公式リポジトリの App Server プロトコル例](https://github.com/openai/codex/blob/rust-v0.100.0/codex-rs/app-server/README.md)
+- [Codex 設定リファレンス](https://developers.openai.com/codex/config-reference)
+- [Electron リリース](https://github.com/electron/electron/releases/tag/v42.11.18)
+
+## 認証・利用条件・配布
+
+公式 Codex CLI は ChatGPT アカウントによるサインインを案内している。プランごとの対象機能、利用枠、組織ワークスペースの管理者設定は利用するアカウントに依存する。PoC はユーザーがインストールした CLI の managed OAuth を使い、トークンは Codex が専用ディレクトリにファイルとして保持する。製品版では macOS の Keychain を使う案と、専用ディレクトリでのファイル保存案を実機で比較する。
+
+公開プロトコルが利用可能という技術上の確認に加え、製品配布前には第三者クライアントで各アカウントの契約を利用できる条件、組織での認可、Codex CLI を同梱する場合の Apache-2.0 上の義務を確認する。今回の環境では OpenAI のポリシーページへの接続が拒否されたため、個人向け・組織向けの契約本文と ArchLab の外部配布への適用は確認保留。
+
+- [Codex CLI 公式 README と ChatGPT ログイン案内](https://github.com/openai/codex#using-codex-with-your-chatgpt-plan)
+- [ChatGPT プランでの Codex 利用](https://help.openai.com/en/articles/11369540-using-codex-with-your-chatgpt-plan)
+- [OpenAI 利用規約](https://openai.com/policies/terms-of-use/)
+- [OpenAI Services Agreement](https://openai.com/policies/services-agreement/)
+- [Codex CLI のライセンス](https://github.com/openai/codex/blob/main/LICENSE)
