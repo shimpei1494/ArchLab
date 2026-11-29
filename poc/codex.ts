@@ -17,7 +17,8 @@ const cwd = realpathSync(resolve(root, 'workspace'));
 const environment: NodeJS.ProcessEnv = { ...process.env, CODEX_HOME: resolve(root, 'codex') };
 for (const name of ['OPENAI_API_KEY', 'CODEX_API_KEY'] as const) delete environment[name];
 
-const server = spawn(process.env.ARCHLAB_CODEX_BIN ?? 'codex', [
+const codexBinary = process.env.ARCHLAB_CODEX_BIN ?? 'codex';
+const server = spawn(codexBinary, [
   'app-server', '--listen', 'stdio://',
   '-c', 'cli_auth_credentials_store="file"',
   '-c', `web_search="${mode === 'search' ? 'live' : 'disabled'}"`,
@@ -180,6 +181,17 @@ async function run() {
 const timeout = setTimeout(() => fail(new Error('Probe timed out')), mode === 'login' ? 300_000 : 120_000);
 try {
   await Promise.race([new Promise<never>((_, reject) => { abortProbe = reject; }), run()]);
+} catch (error) {
+  if (error instanceof Error && 'code' in error && error.code === 'ENOENT') {
+    console.error(`Codex CLI を起動できませんでした (${codexBinary})。`);
+    if (!process.env.ARCHLAB_CODEX_BIN) {
+      console.error('未インストールの場合は npm install -g @openai/codex を実行してください。');
+    }
+    console.error('インストール済みなら PATH を確認するか、ARCHLAB_CODEX_BIN に実行ファイルの絶対パスを指定してください。');
+    process.exitCode = 1;
+  } else {
+    throw error;
+  }
 } finally {
   clearTimeout(timeout);
   lines.close();

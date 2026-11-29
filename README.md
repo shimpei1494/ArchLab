@@ -19,7 +19,16 @@ npm run dev
 
 ## Codex で設定フォームを生成
 
-Codex CLI を利用できるターミナルで、リポジトリのルートから `npm run probe:codex -- login` を実行し、同じ端末のブラウザで ChatGPT にサインインします。次に `npm run dev` でアプリを開き、「Codex でフォームを生成」を選びます。生成対象は WAF 設定フォームです。初期表示は引き続きローカルのサンプルで確認できます。
+Codex CLI は別途インストールします。未インストールの場合は、以下を実行してバージョンが表示されることを確認します。
+
+```sh
+npm install -g @openai/codex
+codex --version
+```
+
+インストール済みでも ArchLab から見つからない場合は、`export ARCHLAB_CODEX_BIN="/path/to/codex"` で実行ファイルの絶対パスを指定し、同じターミナルでログインと開発起動を行ってください。
+
+リポジトリのルートから `npm run probe:codex -- login` を実行し、同じ端末のブラウザで ChatGPT にサインインします。次に `npm run dev` でアプリを開き、「Codex でフォームを生成」を選びます。生成対象は WAF 設定フォームです。初期表示は引き続きローカルのサンプルで確認できます。
 
 ## Phase 0 PoC の実行
 
