@@ -1,0 +1,86 @@
+import { app, BrowserWindow, dialog, ipcMain, type IpcMainInvokeEvent } from 'electron';
+import { mkdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { projectChannels } from '../shared/project';
+import { openProjectStore } from './project-store';
+
+async function start() {
+  await app.whenReady();
+  const dataPath = app.getPath('userData');
+  mkdirSync(dataPath, { recursive: true });
+  const store = openProjectStore(join(dataPath, 'archlab.sqlite'), join(app.getAppPath(), 'drizzle'));
+  app.once('will-quit', () => store.close());
+
+  const renderer = new URL(
+    (!app.isPackaged && process.env.ELECTRON_RENDERER_URL)
+    || pathToFileURL(join(import.meta.dirname, '../renderer/index.html')).href,
+  );
+  let window: BrowserWindow | null = null;
+
+  function assertSender(event: IpcMainInvokeEvent) {
+    const frame = event.senderFrame;
+    if (!window || event.sender !== window.webContents || !frame || frame !== event.sender.mainFrame) {
+      throw new Error('Untrusted project IPC sender');
+    }
+    const url = new URL(frame.url);
+    url.hash = '';
+    if (url.href !== renderer.href) throw new Error('Untrusted project IPC URL');
+  }
+
+  ipcMain.handle(projectChannels.read, (event) => {
+    assertSender(event);
+    return store.read();
+  });
+  ipcMain.handle(projectChannels.apply, (event, proposal: unknown) => {
+    assertSender(event);
+    return store.apply(proposal);
+  });
+
+  async function openWindow() {
+    if (window) return;
+    const next = new BrowserWindow({
+      width: 1180,
+      height: 800,
+      minWidth: 680,
+      minHeight: 540,
+      backgroundColor: '#f4f6fb',
+      title: 'ArchLab',
+      webPreferences: {
+        preload: join(import.meta.dirname, '../preload/index.cjs'),
+        sandbox: true,
+        contextIsolation: true,
+        nodeIntegration: false,
+      },
+    });
+    window = next;
+    next.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+    next.webContents.on('will-navigate', (event) => event.preventDefault());
+    next.webContents.on('will-redirect', (event) => event.preventDefault());
+    next.webContents.session.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
+    next.webContents.session.setPermissionCheckHandler(() => false);
+    next.once('closed', () => { window = null; });
+    await next.loadURL(renderer.href);
+  }
+
+  app.on('activate', () => { void openWindow().catch(showStartupError); });
+  app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
+  await openWindow();
+}
+
+function showStartupError(error: unknown) {
+  const detail = error instanceof Error ? error.message : String(error);
+  dialog.showErrorBox('ArchLab を起動できませんでした', detail);
+  app.quit();
+}
+
+if (app.requestSingleInstanceLock()) {
+  app.on('second-instance', () => {
+    const window = BrowserWindow.getAllWindows()[0];
+    if (window?.isMinimized()) window.restore();
+    window?.focus();
+  });
+  void start().catch(showStartupError);
+} else {
+  app.quit();
+}

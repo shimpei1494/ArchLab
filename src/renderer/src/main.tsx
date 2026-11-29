@@ -1,0 +1,194 @@
+import '@mantine/core/styles.css';
+import './styles.css';
+import {
+  Alert, Badge, Button, Card, createTheme, Group, MantineProvider, Modal,
+  Stack, Text, Title,
+} from '@mantine/core';
+import {
+  createHashHistory, createRootRoute, createRoute, createRouter, Link, Outlet, RouterProvider,
+} from '@tanstack/react-router';
+import { atom, useAtom, useAtomValue } from 'jotai';
+import { useEffect, useState } from 'react';
+import { createRoot } from 'react-dom/client';
+import type { Project, Proposal } from '../../shared/project';
+
+const projectAtom = atom<Project | null>(null);
+const dateTime = new Intl.DateTimeFormat('ja-JP', { dateStyle: 'medium', timeStyle: 'short' });
+const theme = createTheme({ primaryColor: 'indigo', defaultRadius: 'md' });
+
+function Shell() {
+  const [project, setProject] = useAtom(projectAtom);
+  const [loadFailed, setLoadFailed] = useState(false);
+
+  async function loadProject() {
+    setLoadFailed(false);
+    try {
+      setProject(await window.project.read());
+    } catch {
+      setLoadFailed(true);
+    }
+  }
+
+  useEffect(() => { void loadProject(); }, []);
+
+  return (
+    <div className="shell">
+      <header className="topbar">
+        <div className="brand"><span aria-hidden="true" className="brand-mark">A</span>ArchLab</div>
+        <nav className="navigation" aria-label="プロジェクト">
+          <Link to="/" activeOptions={{ exact: true }}>構成</Link>
+          <Link to="/history">変更履歴</Link>
+        </nav>
+        {project && <Badge variant="light" color="gray">{project.architecture.region}</Badge>}
+      </header>
+      <main className="content">
+        {project ? <Outlet /> : loadFailed ? (
+          <Alert color="red" title="プロジェクトを開けませんでした">
+            <Button mt="sm" variant="default" onClick={() => void loadProject()}>再試行</Button>
+          </Alert>
+        ) : <Text role="status">プロジェクトを読み込み中…</Text>}
+      </main>
+    </div>
+  );
+}
+
+function Overview() {
+  const [project, setProject] = useAtom(projectAtom);
+  const [proposal, setProposal] = useState<Proposal | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [notice, setNotice] = useState<{ color: string; text: string } | null>(null);
+  if (!project) return null;
+  const { architecture, revisions } = project;
+  const wafEnabled = architecture.frontend.wafEnabled;
+
+  async function applyProposal() {
+    if (!proposal || saving) return;
+    setSaving(true);
+    try {
+      const result = await window.project.apply(proposal);
+      setProject(result.project);
+      setProposal(null);
+      setNotice(result.status === 'applied'
+        ? { color: 'green', text: '変更を適用し、履歴に保存しました。' }
+        : { color: 'yellow', text: '構成が更新されています。最新の構成を表示しました。' });
+    } catch {
+      setNotice({ color: 'red', text: '変更を適用できませんでした。再試行してください。' });
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <Stack gap="xl">
+      <div className="page-heading">
+        <Group justify="space-between" align="start">
+          <Title order={1}>{project.name}</Title>
+          <Badge variant="outline" color="gray">Revision {revisions[0].id}</Badge>
+        </Group>
+        <Text mt="xs" c="dimmed">東京（{architecture.region}）の AWS アーキテクチャ</Text>
+      </div>
+      <section aria-labelledby="resources-heading">
+        <Title id="resources-heading" order={2} mb="md">リソース構成</Title>
+        <div className="resource-grid">
+          <Resource label="フロントエンド" name={architecture.frontend.delivery}
+            details={`${architecture.frontend.framework} · Amazon ${architecture.frontend.storage}`}>
+            <Badge variant="light" color={wafEnabled ? 'green' : 'gray'}>
+              AWS WAF {wafEnabled ? '有効' : '無効'}
+            </Badge>
+          </Resource>
+          <Resource label="バックエンド" name={`Amazon ${architecture.backend.compute}`}
+            details={`${architecture.backend.framework} · ${architecture.backend.instances} インスタンス`}>
+            <Badge variant="light" color="gray">Multi-AZ {architecture.backend.multiAz ? '有効' : '無効'}</Badge>
+          </Resource>
+          <Resource label="データベース" name={`Amazon ${architecture.database.service}`} details="オンデマンドキャパシティ" />
+        </div>
+      </section>
+      {notice && <Alert color={notice.color} role="status">{notice.text}</Alert>}
+      <Card className="proposal-card" padding="lg" withBorder>
+        <Group justify="space-between" align="center">
+          <div>
+            <Badge variant="light" mb="sm">サンプル提案</Badge>
+            <Title order={2}>CloudFront に AWS WAF を追加</Title>
+            <Text mt={6} c="dimmed">フロントエンド構成で AWS WAF を有効にします。</Text>
+          </div>
+          <Button disabled={wafEnabled} onClick={() => {
+            setNotice(null);
+            setProposal({ baseRevision: revisions[0].id, operation: { type: 'enable-waf' } });
+          }}>{wafEnabled ? '適用済み' : '変更内容を確認'}</Button>
+        </Group>
+      </Card>
+      <Modal opened={proposal !== null} onClose={() => { if (!saving) setProposal(null); }} title="変更内容を確認"
+        closeOnClickOutside={!saving} closeOnEscape={!saving} withCloseButton={!saving}>
+        <Stack>
+          <Text>CloudFront の AWS WAF を「無効」から「有効」に変更します。</Text>
+          {notice?.color === 'red' && <Alert color="red">{notice.text}</Alert>}
+          <Group justify="flex-end">
+            <Button variant="default" disabled={saving} onClick={() => setProposal(null)}>キャンセル</Button>
+            <Button loading={saving} onClick={() => void applyProposal()}>承認して適用</Button>
+          </Group>
+        </Stack>
+      </Modal>
+    </Stack>
+  );
+}
+
+function Resource({ label, name, details, children }: {
+  label: string; name: string; details: string; children?: React.ReactNode;
+}) {
+  return (
+    <Card component="article" padding="lg" withBorder>
+      <Stack gap={6}>
+        <Text size="sm" c="indigo" fw={700}>{label}</Text>
+        <Title order={3}>{name}</Title>
+        <Text size="sm" c="dimmed">{details}</Text>
+        {children && <div className="resource-tag">{children}</div>}
+      </Stack>
+    </Card>
+  );
+}
+
+function History() {
+  const project = useAtomValue(projectAtom);
+  if (!project) return null;
+  return (
+    <Stack gap="lg">
+      <Title order={1}>変更履歴</Title>
+      <ol className="history">
+        {project.revisions.map((revision, index) => (
+          <li key={revision.id}>
+            <Card padding="lg" withBorder>
+              <Group justify="space-between">
+                <Group gap="sm">
+                  <Badge variant="light">Revision {revision.id}</Badge>
+                  {index === 0 && <Badge variant="outline" color="gray">現在の構成</Badge>}
+                </Group>
+                <Text component="time" dateTime={revision.createdAt} size="sm" c="dimmed">
+                  {dateTime.format(new Date(revision.createdAt))}
+                </Text>
+              </Group>
+              <Text mt="sm" fw={600}>{revision.description}</Text>
+            </Card>
+          </li>
+        ))}
+      </ol>
+    </Stack>
+  );
+}
+
+const rootRoute = createRootRoute({ component: Shell, notFoundComponent: () => <Text>ページが見つかりません。</Text> });
+const overviewRoute = createRoute({ getParentRoute: () => rootRoute, path: '/', component: Overview });
+const historyRoute = createRoute({ getParentRoute: () => rootRoute, path: '/history', component: History });
+const router = createRouter({
+  routeTree: rootRoute.addChildren([overviewRoute, historyRoute]),
+  history: createHashHistory(),
+});
+
+declare module '@tanstack/react-router' {
+  interface Register { router: typeof router }
+}
+
+createRoot(document.getElementById('root')!).render(
+  <MantineProvider theme={theme} forceColorScheme="light">
+    <RouterProvider router={router} />
+  </MantineProvider>,
+);

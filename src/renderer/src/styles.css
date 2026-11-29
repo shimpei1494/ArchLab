@@ -1,0 +1,77 @@
+body {
+  background: #f4f6fb;
+  color: #192440;
+}
+
+.topbar {
+  min-height: 66px;
+  display: flex;
+  align-items: center;
+  padding: 0 clamp(20px, 4vw, 48px);
+  gap: 36px;
+  background: white;
+  border-bottom: 1px solid #dfe5f0;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 21px;
+  font-weight: 800;
+  letter-spacing: -.04em;
+}
+
+.brand-mark {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  color: white;
+  background: #4154bd;
+  font-size: 18px;
+}
+
+.navigation {
+  display: flex;
+  gap: 24px;
+  flex: 1;
+}
+
+.navigation a {
+  display: flex;
+  align-items: center;
+  height: 66px;
+  padding-top: 2px;
+  border-bottom: 2px solid transparent;
+  color: #49566f;
+  text-decoration: none;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.navigation a[data-status='active'] {
+  color: #374ab4;
+  border-color: #4154bd;
+}
+
+.content {
+  max-width: 1232px;
+  margin-inline: auto;
+  padding: 44px clamp(20px, 4vw, 48px);
+}
+
+.page-heading h1 { letter-spacing: -.035em; }
+.content h2 { font-size: 1.25rem; }
+.content h3 { font-size: 1.2rem; }
+.resource-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+.resource-grid article { border-top: 3px solid #9aa9ef; }
+.resource-tag { margin-top: 8px; }
+.proposal-card { background: #f0f3ff; border-color: #cfd8fb; }
+.history { display: grid; gap: 12px; list-style: none; padding: 0; margin: 0; }
+
+@media (max-width: 730px) {
+  .resource-grid { grid-template-columns: 1fr; }
+  .content { padding-top: 28px; }
+}

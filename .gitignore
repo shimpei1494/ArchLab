@@ -1,2 +1,5 @@
 node_modules/
 .archlab-poc/
+out/
+test-results/
+playwright-report/

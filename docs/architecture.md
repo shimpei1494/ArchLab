@@ -4,9 +4,11 @@ Electron Main が Codex の stdio 子プロセス、SQLite、ローカルファ�
 
 構成グラフを共有ドメイン型で管理する。React Flow はその投影を描画し、ELK.js が配置を計算する。React の画面遷移には TanStack Router、編集中の状態には Jotai、チャートには Recharts を候補とする。配置と選択状態は構成の意味から独立させる。
 
-SQLite は Main から Drizzle を介して使う。ベータ版の node:sqlite 用ドライバーはユーザー承認済み。PoC は DDL と CRUD の互換性だけを試し、MVP で Drizzle Kit によるマイグレーションと旧データからのアップグレードを検証する。
+SQLite は Main から Drizzle を介して使う。ベータ版の node:sqlite 用ドライバーはユーザー承認済み。Phase 1 では Drizzle Kit で生成した初回マイグレーションを起動時に適用する。今後のスキーマ変更時には、前バージョンのデータからのアップグレードも検証する。
 
-基盤には electron-vite を候補とし、ドメインロジックを Electron から独立させて Vitest で検証する。Playwright はローカルのデスクトップ動線に使う。Electron Builder と GitHub Actions による arm64 ビルドを Phase 4 で検証する。
+基盤には electron-vite を採用した。Playwright で Electron を起動し、保存と再起動を検証する。ドメインロジックが増えた段階で Vitest による単体検証を追加する。Electron Builder と GitHub Actions による arm64 ビルドを Phase 4 で検証する。
+
+Phase 1 は単一の初期プロジェクトを扱い、最新リビジョンを現在の構成として表示する。保存するのは構成スナップショットと親リビジョンを含む履歴。Main は IPC の送信元と Valibot スキーマを確認し、提案の変更元が現在のリビジョンと一致する場合に同一トランザクションで変更を保存する。
 
 - [Electron のセキュリティガイド](https://www.electronjs.org/docs/latest/tutorial/security)
 - [Electron 42 の Node.js バージョン定義](https://github.com/electron/electron/blob/v42.0.0/DEPS)
