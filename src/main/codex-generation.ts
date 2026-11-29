@@ -34,6 +34,7 @@ export async function generateWafForm(
   const lines = createInterface({ input: child.stdout });
   const pending = new Map<number, { resolve: (result: unknown) => void; reject: (error: Error) => void }>();
   let id = 0;
+  let stage = 'initialize';
   let threadId: string | undefined;
   let turnId: string | undefined;
   const items = new Map<string, string>();
@@ -43,19 +44,19 @@ export async function generateWafForm(
 
   let finish!: (result: GenerationResult) => void;
   const completion = new Promise<GenerationResult>(resolve => { finish = resolve; });
-  const fail = () => finish({ status: 'failed' });
+  const fail = (failedStage = stage, code?: number) => finish({ status: 'failed', stage: failedStage, code });
   function cancel() {
     if (turnId) send({ id: ++id, method: 'turn/interrupt', params: { threadId, turnId } });
     finish({ status: 'cancelled' });
   }
 
-  const timeout = setTimeout(fail, 120_000);
+  const timeout = setTimeout(() => fail(`${stage} / timeout`), 120_000);
   signal.addEventListener('abort', cancel, { once: true });
   child.on('error', (error: NodeJS.ErrnoException) => finish({
     status: error.code === 'ENOENT' ? 'unavailable' : 'failed',
   }));
-  child.on('close', fail);
-  child.stdin.on('error', fail);
+  child.on('close', () => fail());
+  child.stdin.on('error', () => fail());
 
   function notify({ method, params }: v.InferOutput<typeof envelope>) {
     if (!params || params.threadId !== threadId) return;
@@ -90,8 +91,11 @@ export async function generateWafForm(
       } else if (typeof message.id === 'number') {
         const callback = pending.get(message.id);
         pending.delete(message.id);
-        if (message.error) fail();
-        else callback?.resolve(message.result);
+        if (callback && message.error) {
+          const error = v.safeParse(v.object({ code: v.number() }), message.error);
+          fail(stage, error.success ? error.output.code : undefined);
+          callback.reject(new Error('Codex request rejected'));
+        } else callback?.resolve(message.result);
       } else if (threadId) notify(message);
     } catch {
       fail();
@@ -99,12 +103,16 @@ export async function generateWafForm(
   });
 
   const request = (method: string, params: object = {}) => new Promise<unknown>((resolve, reject) => {
+    stage = method;
     pending.set(++id, { resolve, reject });
     send({ id, method, params });
   });
 
   async function run() {
-    await request('initialize', { clientInfo: { name: 'archlab', version: '0.0.0' } });
+    await request('initialize', {
+      clientInfo: { name: 'archlab', version: '0.0.0' },
+      capabilities: { experimentalApi: true },
+    });
     send({ method: 'initialized' });
     const { account } = v.parse(v.object({ account: v.nullable(record) }), await request('account/read'));
     if (account?.type !== 'chatgpt') return finish({ status: 'login-required' });
@@ -119,10 +127,11 @@ export async function generateWafForm(
       }],
     }));
     turnId = turn.id;
+    stage = 'turn/completed';
     for (const event of events.splice(0)) notify(event);
   }
 
-  void run().catch(fail);
+  void run().catch(() => fail());
   try {
     return await completion;
   } finally {

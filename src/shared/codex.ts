@@ -6,7 +6,8 @@ export const codexChannels = {
 
 export type GenerationResult =
   | { status: 'completed'; source: string }
-  | { status: 'cancelled' | 'login-required' | 'unavailable' | 'failed' };
+  | { status: 'cancelled' | 'login-required' | 'unavailable' }
+  | { status: 'failed'; stage?: string; code?: number };
 
 export interface CodexApi {
   generate(): Promise<GenerationResult>;

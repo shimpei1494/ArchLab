@@ -84,7 +84,12 @@ export function GenerativeUi({ enabled, onSubmit }: WafContext) {
       } else if (result.status === 'login-required') setNotice('先にターミナルで npm run probe:codex -- login を実行してください。');
       else if (result.status === 'unavailable') setNotice('Codex CLI が見つかりません。未インストールの場合は npm install -g @openai/codex を実行してください。インストール済みの場合は PATH または ARCHLAB_CODEX_BIN を確認し、同じターミナルからアプリを起動してください。');
       else if (result.status === 'cancelled') setNotice('生成を停止しました。');
-      else setNotice('Codex でフォームを生成できませんでした。');
+      else if (result.status === 'failed') {
+        const detail = [result.stage, result.code].filter(value => value !== undefined).join(' / ');
+        setNotice(detail
+          ? `Codex でフォームを生成できませんでした（${detail}）。`
+          : 'Codex でフォームを生成できませんでした。');
+      }
     } catch {
       setNotice('Codex でフォームを生成できませんでした。');
     } finally {
