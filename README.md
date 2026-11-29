@@ -11,6 +11,8 @@ npm ci
 npm run dev
 ```
 
+初回起動時に Electron 本体を取得します。手動で取得する場合は `npm exec -- install-electron` を実行してください。
+
 「変更内容を確認」から AWS WAF の有効化を承認すると、変更が「変更履歴」に追加されます。終了後も構成は Electron のユーザーデータディレクトリ内の `archlab.sqlite` に残ります。サンプル提案はローカルデータで動きます。
 
 ビルドしたアプリは `npm run build` のあと `npm start` で起動できます。承認・保存・再起動の動線は `npm run test:e2e` で検証できます。画面のない Linux では Xvfb などの仮想ディスプレイ上で実行します。

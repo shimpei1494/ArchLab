@@ -14,7 +14,10 @@
     "build": "electron-vite build",
     "start": "electron-vite preview",
     "db:generate": "drizzle-kit generate",
-    "test:e2e": "npm run build && playwright test"
+    "test:e2e": "npm run build && playwright test",
+    "setup:electron": "node --input-type=commonjs -e \"if (!process.env.ELECTRON_EXEC_PATH) require('electron')\"",
+    "predev": "npm run --silent setup:electron",
+    "prestart": "npm run --silent setup:electron"
   },
   "devDependencies": {
     "@playwright/test": "1.65.1",
