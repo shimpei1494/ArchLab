@@ -13,3 +13,10 @@ export const revisions = sqliteTable('revisions', {
   createdAt: text('created_at').notNull(),
   description: text('description').notNull(),
 }, table => [index('revisions_project_idx').on(table.projectId, table.id)]);
+
+export const formGenerations = sqliteTable('form_generations', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  revisionId: integer('revision_id').notNull().references(() => revisions.id),
+  source: text('source').notNull(),
+  createdAt: text('created_at').notNull(),
+}, table => [index('form_generations_revision_idx').on(table.revisionId)]);

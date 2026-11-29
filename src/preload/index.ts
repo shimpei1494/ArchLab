@@ -12,7 +12,8 @@ const project: ProjectApi = {
 contextBridge.exposeInMainWorld('project', project);
 
 const codex: CodexApi = {
-  generate: () => ipcRenderer.invoke(codexChannels.generate),
+  generate: (projectId) => ipcRenderer.invoke(codexChannels.generate, projectId),
+  history: (projectId) => ipcRenderer.invoke(codexChannels.history, projectId),
   cancel: () => ipcRenderer.invoke(codexChannels.cancel),
   onPreview(listener) {
     const preview = (_event: IpcRendererEvent, source: string) => listener(source);

@@ -56,7 +56,7 @@ function OpenUiWidget({ source, isForm = false, streaming = false }: { source: s
 
 const sampleForm = 'root = WafForm("enable-waf")';
 
-export function GenerativeUi({ enabled, onSubmit }: WafContext) {
+export function GenerativeUi({ projectId, enabled, onSubmit }: WafContext & { projectId: number }) {
   const [invalid, setInvalid] = useState(false);
   const [source, setSource] = useState(sampleForm);
   const [preview, setPreview] = useState('');
@@ -77,7 +77,7 @@ export function GenerativeUi({ enabled, onSubmit }: WafContext) {
     setNotice(null);
     setInvalid(false);
     try {
-      const result = await window.codex.generate();
+      const result = await window.codex.generate(projectId);
       if (result.status === 'completed') {
         setSource(result.source);
         setNotice('Codex からフォーム定義を受信しました。');

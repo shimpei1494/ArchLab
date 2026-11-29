@@ -3,6 +3,7 @@ import './styles.css';
 import { ArchitectureDiagram } from './architecture-diagram';
 import { NetworkLab } from './network-lab';
 import { Projects } from './projects';
+import { GenerationHistory } from './generation-history';
 import { GenerativeUi } from './generative-ui';
 import {
   Alert, Badge, Button, Card, createTheme, Group, MantineProvider, Modal,
@@ -117,7 +118,7 @@ function Overview() {
         </div>
       </section>
       {notice && <Alert color={notice.color} role="status">{notice.text}</Alert>}
-      <GenerativeUi enabled={wafEnabled} onSubmit={() => {
+      <GenerativeUi projectId={project.id} enabled={wafEnabled} onSubmit={() => {
         if (wafEnabled) return;
         setNotice(null);
         setProposal({ projectId: project.id, baseRevision: revisions[0].id, operation: { type: 'enable-waf' } });
@@ -176,6 +177,7 @@ function History() {
           </li>
         ))}
       </ol>
+      <GenerationHistory projectId={project.id} />
     </Stack>
   );
 }

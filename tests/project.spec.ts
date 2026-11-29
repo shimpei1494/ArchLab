@@ -109,14 +109,16 @@ test('OpenUI Lang validates, approves and saves a proposal across desktop restar
 });
 
 test('streams a Codex form and enables it only after generation succeeds', async () => {
+  test.setTimeout(60_000);
   test.skip(process.platform === 'win32', 'The CLI fixture uses a Unix shebang');
   const profile = mkdtempSync(join(tmpdir(), 'archlab-codex-e2e-'));
+  const launch = () => _electron.launch({
+    args: ['.', `--user-data-dir=${profile}`],
+    env: { ...process.env, ARCHLAB_CODEX_BIN: join(process.cwd(), 'tests/fixtures/codex-app-server.mjs') },
+    timeout: 15_000,
+  });
   try {
-    const electron = await _electron.launch({
-      args: ['.', `--user-data-dir=${profile}`],
-      env: { ...process.env, ARCHLAB_CODEX_BIN: join(process.cwd(), 'tests/fixtures/codex-app-server.mjs') },
-      timeout: 15_000,
-    });
+    const electron = await launch();
     try {
       const page = await electron.firstWindow();
       const form = page.getByRole('checkbox', { name: 'CloudFront の AWS WAF を有効にする' });
@@ -139,6 +141,27 @@ test('streams a Codex form and enables it only after generation succeeds', async
       await expect(page.getByText('AWS WAF 有効')).toBeVisible();
     } finally {
       await electron.close();
+    }
+
+    const restarted = await launch();
+    try {
+      const page = await restarted.firstWindow();
+      await page.getByRole('link', { name: '変更履歴' }).click();
+      const history = page.getByRole('region', { name: 'Codex 生成履歴' });
+      const entry = history.getByRole('button', { name: /WAF フォーム定義/ });
+      await expect(entry).toHaveCount(1);
+      await expect(entry).toContainText('Revision 1');
+      await entry.click();
+      await expect(history.getByText('root = WafForm("enable-waf")')).toBeVisible();
+
+      await page.getByRole('link', { name: 'プロジェクト' }).click();
+      await page.getByRole('textbox', { name: 'プロジェクト名' }).fill('履歴のない構成');
+      await page.getByRole('button', { name: '初期構成から作成' }).click();
+      await expect(page.getByRole('heading', { name: '履歴のない構成' })).toBeVisible();
+      await page.getByRole('link', { name: '変更履歴' }).click();
+      await expect(page.getByText('このプロジェクトには生成履歴がありません。')).toBeVisible();
+    } finally {
+      await restarted.close();
     }
   } finally {
     rmSync(profile, { recursive: true, force: true });

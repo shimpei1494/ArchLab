@@ -12,7 +12,7 @@ import {
   type ApplyResult,
   type Project,
 } from '../shared/project';
-import { projects, revisions } from './schema';
+import { formGenerations, projects, revisions } from './schema';
 
 export function openProjectStore(path: string, migrationsFolder: string) {
   const connection = new DatabaseSync(path);
@@ -91,6 +91,24 @@ export function openProjectStore(path: string, migrationsFolder: string) {
           }).run();
           return { status: 'applied', project: readProject(tx, project.id) };
         }, { behavior: 'immediate' });
+      },
+      saveFormGeneration(revisionId: number, source: string) {
+        db.insert(formGenerations).values({
+          revisionId, source, createdAt: new Date().toISOString(),
+        }).run();
+      },
+      listFormGenerations(input: unknown) {
+        const id = v.parse(projectIdSchema, input);
+        return db.select({
+          id: formGenerations.id,
+          revisionId: formGenerations.revisionId,
+          source: formGenerations.source,
+          createdAt: formGenerations.createdAt,
+        }).from(formGenerations)
+          .innerJoin(revisions, eq(formGenerations.revisionId, revisions.id))
+          .where(eq(revisions.projectId, id))
+          .orderBy(desc(formGenerations.id))
+          .all();
       },
       close: () => connection.close(),
     };

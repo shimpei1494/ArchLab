@@ -4,7 +4,8 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { codexChannels, type GenerationResult } from '../shared/codex';
 import { generateWafForm } from './codex-generation';
-import { projectChannels } from '../shared/project';
+import * as v from 'valibot';
+import { projectChannels, projectIdSchema } from '../shared/project';
 import { openProjectStore } from './project-store';
 
 async function start() {
@@ -47,14 +48,20 @@ async function start() {
     return store.apply(proposal);
   });
 
+  ipcMain.handle(codexChannels.history, (event, id: unknown) => {
+    assertSender(event);
+    return store.listFormGenerations(id);
+  });
+
   let generation: AbortController | undefined;
-  ipcMain.handle(codexChannels.generate, async (event): Promise<GenerationResult> => {
+  ipcMain.handle(codexChannels.generate, async (event, id: unknown): Promise<GenerationResult> => {
     assertSender(event);
     if (generation) return { status: 'failed' };
     const controller = new AbortController();
     generation = controller;
     try {
-      return await generateWafForm(
+      const project = store.read(v.parse(projectIdSchema, id));
+      const result = await generateWafForm(
         join(dataPath, 'codex-workspace'),
         join(app.getAppPath(), '.archlab-poc', 'codex'),
         controller.signal,
@@ -64,6 +71,15 @@ async function start() {
           }
         },
       );
+      if (controller.signal.aborted) return { status: 'cancelled' };
+      if (result.status === 'completed') {
+        try {
+          store.saveFormGeneration(project.revisions[0].id, result.source);
+        } catch {
+          return { status: 'failed', stage: 'history/save' };
+        }
+      }
+      return result;
     } catch {
       return { status: 'failed' };
     } finally {
