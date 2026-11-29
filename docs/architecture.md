@@ -14,3 +14,5 @@ Phase 1 は単一の初期プロジェクトを扱い、最新リビジョンを
 - [Electron 42 の Node.js バージョン定義](https://github.com/electron/electron/blob/v42.0.0/DEPS)
 - [Node.js SQLite](https://nodejs.org/docs/latest-v24.x/api/sqlite.html)
 - [Drizzle SQLite ガイド](https://orm.drizzle.team/docs/get-started-sqlite)
+
+現在の構成図は保存済み構成を React Flow のノードとエッジに投影し、ELK.js で配置する。初期プロジェクトの用途から静的配信と API・データ操作の論理的な依存関係を描く。WAF を承認して有効にすると Web ACL の関連付けを点線で表示する。図の配置は一時的な表示状態として扱う。

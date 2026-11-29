@@ -1,5 +1,6 @@
 import '@mantine/core/styles.css';
 import './styles.css';
+import { ArchitectureDiagram } from './architecture-diagram';
 import { GenerativeUi } from './generative-ui';
 import {
   Alert, Badge, Button, Card, createTheme, Group, MantineProvider, Modal,
@@ -88,6 +89,7 @@ function Overview() {
         </Group>
         <Text mt="xs" c="dimmed">東京（{architecture.region}）の AWS アーキテクチャ</Text>
       </div>
+      <ArchitectureDiagram architecture={architecture} />
       <section aria-labelledby="resources-heading">
         <Title id="resources-heading" order={2} mb="md">リソース構成</Title>
         <div className="resource-grid">

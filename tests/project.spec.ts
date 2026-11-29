@@ -16,6 +16,11 @@ test('OpenUI Lang validates, approves and saves a proposal across desktop restar
     try {
       const page = await first.firstWindow();
       await expect(page.getByText('AWS WAF 無効')).toBeVisible();
+    const diagram = page.getByRole('region', { name: 'AWS 構成図' });
+    await expect(diagram.getByText('CloudFront', { exact: true })).toBeVisible();
+    await expect(diagram.getByText('DynamoDB', { exact: true })).toBeVisible();
+    await expect(diagram.getByText('AWS WAF', { exact: true })).toHaveCount(0);
+    await expect(diagram.getByText('既定の配置を表示しています。', { exact: false })).toHaveCount(0);
       await expect(page.getByTestId('waf-delta')).toHaveText('$6.60');
       const invalid = page.getByRole('checkbox', { name: '無効なフォーム定義を試す' });
       await invalid.check();
@@ -43,6 +48,8 @@ test('OpenUI Lang validates, approves and saves a proposal across desktop restar
       await page.getByRole('button', { name: '変更内容を確認' }).click();
       await page.getByRole('button', { name: '承認して適用' }).click();
       await expect(page.getByText('AWS WAF 有効')).toBeVisible();
+    await expect(diagram.getByText('AWS WAF', { exact: true })).toBeVisible();
+    await expect(diagram.getByText('関連付け', { exact: true })).toBeVisible();
       await expect(page.getByRole('button', { name: '適用済み' })).toBeDisabled();
       await expect(page.getByTestId('waf-delta')).toHaveText('$0.00');
       const retry = await page.evaluate(() => window.project.apply({
@@ -59,6 +66,7 @@ test('OpenUI Lang validates, approves and saves a proposal across desktop restar
     try {
       const page = await second.firstWindow();
       await expect(page.getByText('AWS WAF 有効')).toBeVisible();
+    await expect(page.getByRole('region', { name: 'AWS 構成図' }).getByText('AWS WAF', { exact: true })).toBeVisible();
       await expect(page.getByTestId('waf-delta')).toHaveText('$0.00');
       await expect(page.getByRole('button', { name: '適用済み' })).toBeDisabled();
       await page.getByRole('link', { name: '変更履歴' }).click();

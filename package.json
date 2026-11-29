@@ -38,6 +38,8 @@
     "@openuidev/lang-core": "1.2.0",
     "@openuidev/react-lang": "1.2.0",
     "@tanstack/react-router": "1.170.46",
+    "@xyflow/react": "13.0.3",
+    "elkjs": "0.12.2",
     "jotai": "3.0.2",
     "react": "19.3.1",
     "react-dom": "19.3.1",
