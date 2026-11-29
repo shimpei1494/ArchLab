@@ -102,3 +102,12 @@ body {
 .diagram-resource[data-category='data'] { border-left-color: #a178c2; }
 .diagram-resource[data-category='security'] { border-left-color: #38916e; }
 .diagram-resource .react-flow__handle { opacity: 0; }
+
+.network-path {
+  display: grid;
+  gap: 10px;
+  margin: 12px 0 0;
+  padding-inline-start: 24px;
+}
+
+.network-path li::marker { color: #4154bd; font-weight: 700; }

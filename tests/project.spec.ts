@@ -16,17 +16,39 @@ test('OpenUI Lang validates, approves and saves a proposal across desktop restar
     try {
       const page = await first.firstWindow();
       await expect(page.getByText('AWS WAF 無効')).toBeVisible();
-    const diagram = page.getByRole('region', { name: 'AWS 構成図' });
-    await expect(diagram.getByText('CloudFront', { exact: true })).toBeVisible();
-    await expect(diagram.getByText('DynamoDB', { exact: true })).toBeVisible();
-    await expect(diagram.getByText('AWS WAF', { exact: true })).toHaveCount(0);
-    await expect(diagram.getByText('既定の配置を表示しています。', { exact: false })).toHaveCount(0);
+      const diagram = page.getByRole('region', { name: 'AWS 構成図' });
+      await expect(diagram.getByText('CloudFront', { exact: true })).toBeVisible();
+      await expect(diagram.getByText('DynamoDB', { exact: true })).toBeVisible();
+      await expect(diagram.getByText('AWS WAF', { exact: true })).toHaveCount(0);
+      await expect(diagram.getByText('既定の配置を表示しています。', { exact: false })).toHaveCount(0);
       await expect(page.getByTestId('waf-delta')).toHaveText('$6.60');
+      const requests = page.getByRole('textbox', { name: '月間リクエスト数' });
+      await requests.fill('2000000');
+      await expect(page.getByTestId('waf-delta')).toHaveText('$7.20');
+      await requests.fill('');
+      await expect(page.getByText('リクエスト数は 0〜10 億の整数で入力してください。')).toBeVisible();
+      await requests.fill('1000000');
       const invalid = page.getByRole('checkbox', { name: '無効なフォーム定義を試す' });
       await invalid.check();
       await expect(page.getByRole('alert')).toHaveText('設定フォームの定義を読み込めませんでした。');
       await expect(page.getByTestId('waf-delta')).toHaveText('$6.60');
       await expect(page.getByRole('button', { name: '変更内容を確認' })).toHaveCount(0);
+      await page.getByRole('link', { name: '通信経路' }).click();
+      await expect(page.getByRole('heading', { name: '通信経路シミュレーション' })).toBeVisible();
+      const path = page.getByRole('region', { name: '選択された経路' });
+      const endpoint = page.getByRole('checkbox', { name: 'DynamoDB Gateway Endpoint を関連付ける' });
+      const nat = page.getByRole('checkbox', { name: 'NAT Gateway への既定ルートを追加する' });
+      await expect(path.getByText('DynamoDB Gateway Endpoint', { exact: true })).toBeVisible();
+      await endpoint.uncheck();
+      await expect(path.getByText('NAT Gateway', { exact: true })).toBeVisible();
+      await nat.uncheck();
+      await expect(page.getByText('ルートなし')).toBeVisible();
+      await endpoint.check();
+      await expect(path.getByText('DynamoDB Gateway Endpoint', { exact: true })).toBeVisible();
+      await page.getByRole('radio', { name: '公開 HTTPS サービス' }).check();
+      await expect(page.getByText('ルートなし')).toBeVisible();
+      await nat.check();
+      await expect(path.getByText('NAT Gateway', { exact: true })).toBeVisible();
       await page.getByRole('link', { name: '変更履歴' }).click();
       await expect(page.getByRole('listitem')).toHaveCount(1);
       await page.getByRole('link', { name: '構成', exact: true }).click();
@@ -48,8 +70,8 @@ test('OpenUI Lang validates, approves and saves a proposal across desktop restar
       await page.getByRole('button', { name: '変更内容を確認' }).click();
       await page.getByRole('button', { name: '承認して適用' }).click();
       await expect(page.getByText('AWS WAF 有効')).toBeVisible();
-    await expect(diagram.getByText('AWS WAF', { exact: true })).toBeVisible();
-    await expect(diagram.getByText('関連付け', { exact: true })).toBeVisible();
+      await expect(diagram.getByText('AWS WAF', { exact: true })).toBeVisible();
+      await expect(diagram.getByText('関連付け', { exact: true })).toBeVisible();
       await expect(page.getByRole('button', { name: '適用済み' })).toBeDisabled();
       await expect(page.getByTestId('waf-delta')).toHaveText('$0.00');
       const retry = await page.evaluate(() => window.project.apply({
@@ -66,7 +88,7 @@ test('OpenUI Lang validates, approves and saves a proposal across desktop restar
     try {
       const page = await second.firstWindow();
       await expect(page.getByText('AWS WAF 有効')).toBeVisible();
-    await expect(page.getByRole('region', { name: 'AWS 構成図' }).getByText('AWS WAF', { exact: true })).toBeVisible();
+      await expect(page.getByRole('region', { name: 'AWS 構成図' }).getByText('AWS WAF', { exact: true })).toBeVisible();
       await expect(page.getByTestId('waf-delta')).toHaveText('$0.00');
       await expect(page.getByRole('button', { name: '適用済み' })).toBeDisabled();
       await page.getByRole('link', { name: '変更履歴' }).click();

@@ -1,6 +1,7 @@
 import '@mantine/core/styles.css';
 import './styles.css';
 import { ArchitectureDiagram } from './architecture-diagram';
+import { NetworkLab } from './network-lab';
 import { GenerativeUi } from './generative-ui';
 import {
   Alert, Badge, Button, Card, createTheme, Group, MantineProvider, Modal,
@@ -39,6 +40,7 @@ function Shell() {
         <div className="brand"><span aria-hidden="true" className="brand-mark">A</span>ArchLab</div>
         <nav className="navigation" aria-label="プロジェクト">
           <Link to="/" activeOptions={{ exact: true }}>構成</Link>
+          <Link to="/network">通信経路</Link>
           <Link to="/history">変更履歴</Link>
         </nav>
         {project && <Badge variant="light" color="gray">{project.architecture.region}</Badge>}
@@ -173,8 +175,16 @@ function History() {
 const rootRoute = createRootRoute({ component: Shell, notFoundComponent: () => <Text>ページが見つかりません。</Text> });
 const overviewRoute = createRoute({ getParentRoute: () => rootRoute, path: '/', component: Overview });
 const historyRoute = createRoute({ getParentRoute: () => rootRoute, path: '/history', component: History });
+const networkRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/network',
+  component: function Network() {
+    const project = useAtomValue(projectAtom);
+    return project && <NetworkLab region={project.architecture.region} />;
+  },
+});
 const router = createRouter({
-  routeTree: rootRoute.addChildren([overviewRoute, historyRoute]),
+  routeTree: rootRoute.addChildren([overviewRoute, networkRoute, historyRoute]),
   history: createHashHistory(),
 });
 

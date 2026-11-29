@@ -12,6 +12,6 @@ Phase 1 の最初の動線として、初期構成の表示、サンプル変更
 
 Phase 2 では料金比較カードと WAF 設定フォームを独自スキーマと A2UI で比較試作した。その後、今後の生成 UI 基盤に OpenUI Lang を採用し、両ウィジェットを移行した。Codex App Server から WAF 設定フォームを受信する経路を実装し、模擬サーバーで検証した。macOS で ChatGPT 認証後の WAF フォーム生成と表示を利用者が確認済み。グラフや警告の追加は今後の作業。
 
-Phase 3 では React Flow と ELK.js で AWS 構成図を追加した。承認済み WAF の関連付けを図に反映する。見積もりの拡張と VPC の通信経路評価は今後の作業。
+Phase 3 では React Flow と ELK.js で AWS 構成図を追加した。承認済み WAF の関連付けを図に反映する。WAF のサンプル見積もりに月間リクエスト数の入力を追加した。通信経路では同一リージョンの DynamoDB と公開 HTTPS サービスを対象に、Gateway Endpoint と NAT Gateway への既定ルートを比較できる。任意の VPC 構成やセキュリティポリシーの評価は今後の作業。
 
 MIT での公開、無署名ビルドの配布、Codex CLI 同梱の有無は配布判断に含める。

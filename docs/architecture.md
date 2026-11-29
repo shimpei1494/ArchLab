@@ -16,3 +16,13 @@ Phase 1 は単一の初期プロジェクトを扱い、最新リビジョンを
 - [Drizzle SQLite ガイド](https://orm.drizzle.team/docs/get-started-sqlite)
 
 現在の構成図は保存済み構成を React Flow のノードとエッジに投影し、ELK.js で配置する。初期プロジェクトの用途から静的配信と API・データ操作の論理的な依存関係を描く。WAF を承認して有効にすると Web ACL の関連付けを点線で表示する。図の配置は一時的な表示状態として扱う。
+
+
+## 通信経路シミュレーション
+
+固定シナリオの送信元は 10.0.0.0/16 の VPC 内にあるプライベートサブネットの EC2。DynamoDB Gateway Endpoint を関連付けた場合、同一リージョンの DynamoDB 宛て通信ではサービスのプレフィックスリストに対応するルートを優先する。公開 HTTPS サービスはこのルートに一致せず、NAT Gateway への既定ルートがある場合にそのルートを選ぶ。両経路に一致しなければ、ルートテーブルで終了する。
+
+この画面の入力は試行用の一時状態。NAT Gateway のパブリックサブネット側と Internet Gateway は構成済みと仮定する。判定は IPv4 の送信ルートに限定し、DNS、セキュリティグループ、ネットワーク ACL、エンドポイントポリシーは評価対象外。
+
+- [AWS VPC Gateway Endpoint のルーティング](https://docs.aws.amazon.com/vpc/latest/privatelink/gateway-endpoints.html)
+- [AWS VPC NAT Gateway](https://docs.aws.amazon.com/vpc/latest/userguide/vpc-nat-gateway.html)
