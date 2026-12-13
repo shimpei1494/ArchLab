@@ -86,6 +86,7 @@ body {
 }
 .workspace-diagram[data-compact='true'] { height: clamp(320px, 45vh, 420px); }
 
+.design-comparison .workspace-diagram[data-compact='true'] { height: clamp(215px, 31vh, 340px); }
 .workspace-inspector { min-width: 0; overflow-wrap: anywhere; }
 .workspace-node-label strong, .workspace-node-label span {
   display: -webkit-box;

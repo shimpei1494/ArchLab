@@ -1,9 +1,18 @@
 import { Alert, Badge, Button, Group, Modal, NativeSelect, SimpleGrid, Stack, Text, TextInput, Title } from '@mantine/core';
-import { useEffect, useState } from 'react';
-import type { ResourceIcons } from '../../shared/architecture';
+import { useEffect, useMemo, useState } from 'react';
+import type { ResourceIcons, WorkspaceArchitecture } from '../../shared/architecture';
 import { designDiff } from '../../shared/design-diff';
 import { asWorkspace, projectContext, type Design, type Project, type WorkspaceUpdate } from '../../shared/project';
-import { WorkspaceDiagram } from './workspace-diagram';
+import { comparisonHighlights, usePreviewLayout, WorkspaceDiagram } from './workspace-diagram';
+
+function Preview({ graph, other, side, icons }: {
+  graph: WorkspaceArchitecture; other: WorkspaceArchitecture; side: 'added' | 'removed'; icons: ResourceIcons;
+}) {
+  const layout = usePreviewLayout(graph);
+  const changes = useMemo(() => comparisonHighlights(graph, other, side), [graph, other, side]);
+  return layout ? <WorkspaceDiagram compact architecture={layout} highlights={changes} icons={icons} editable={false}
+    emptyText="空の構成です" /> : <Text>構成図を配置しています…</Text>;
+}
 
 export function DesignLibrary({ project, icons, close, onUpdate }: {
   project: Project; icons: ResourceIcons; close: () => void; onUpdate: (result: WorkspaceUpdate) => void;
@@ -17,7 +26,8 @@ export function DesignLibrary({ project, icons, close, onUpdate }: {
   const [saved, setSaved] = useState('');
   const context = projectContext(project);
   const request = { projectId: project.id, version: context.version };
-  const current = { id: 0, name: project.draft ? '現在の下書き' : '現在の構成', architecture: asWorkspace(context.architecture) };
+  const architecture = useMemo(() => asWorkspace(context.architecture), [context.architecture]);
+  const current = { id: 0, name: project.draft ? '現在の下書き' : '現在の構成', architecture };
   const options = [current, ...designs];
   const first = options.find(d => d.id === left) ?? current;
   const second = options.find(d => d.id === right) ?? current;
@@ -49,7 +59,7 @@ export function DesignLibrary({ project, icons, close, onUpdate }: {
     finally { setBusy(false); }
   }
 
-  function panel(label: string, item: typeof current, select: (id: number) => void) {
+  function panel(label: string, item: typeof current, side: 'added' | 'removed', select: (id: number) => void) {
     return <Stack gap="xs" style={{ minWidth: 0 }}>
       <NativeSelect label={label} value={item.id} disabled={busy}
         data={options.map(d => ({ value: String(d.id), label: (d.id ? '#' + d.id + '　' : '') + d.name }))}
@@ -59,8 +69,8 @@ export function DesignLibrary({ project, icons, close, onUpdate }: {
         <Text size="xs">部品 {item.architecture.resources.length} ・ 接続 {item.architecture.connections.length}</Text>
         {item.id > 0 && <Text size="xs" c="dimmed">{new Date(designs.find(d => d.id === item.id)!.createdAt).toLocaleString('ja-JP')}</Text>}
       </Group>
-      <WorkspaceDiagram key={item.id} compact architecture={item.architecture} icons={icons} editable={false}
-        emptyText="空の構成です" />
+      <Preview key={item.id} graph={item.architecture} icons={icons} side={side}
+        other={side === 'added' ? first.architecture : second.architecture} />
     </Stack>;
   }
 
@@ -77,12 +87,17 @@ export function DesignLibrary({ project, icons, close, onUpdate }: {
       {saved && <Text role="status" c="teal">「{saved}」を保存しました。</Text>}
       {!designs.length ? <Text c="dimmed">{busy ? '読み込み中…' :
         '図の部品、接続、設定と配置を保存します。キャンバスで変更を加えたら、この案と比較できます。'}</Text> : <>
-        <SimpleGrid cols={{ base: 1, sm: 2 }}>
-          {panel('比較元', first, setLeft)}
-          {panel('比較先', second, setRight)}
+        <SimpleGrid className="design-comparison" cols={{ base: 1, sm: 2 }}>
+          {panel('比較元', first, 'removed', setLeft)}
+          {panel('比較先', second, 'added', setRight)}
         </SimpleGrid>
         <Group justify="space-between">
-          <Title order={4}>比較元からの変更点（{diff.length} 件）</Title>
+          <Group gap="xs">
+            <Title order={4}>比較元からの変更点（{diff.length} 件）</Title>
+            <Badge variant="light" color="red">削除</Badge>
+            <Badge variant="light" color="yellow">変更</Badge>
+            <Badge variant="light" color="teal">追加</Badge>
+          </Group>
           <Button size="xs" variant="default" disabled={busy || left === right}
             onClick={() => { setLeft(right); setRight(left); }}>左右を入れ替える</Button>
         </Group>

@@ -1,5 +1,5 @@
 import { Alert, Badge, Button, Group, NativeSelect, Stack, Text } from '@mantine/core';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { isGroup } from '../../shared/architecture';
 import { dependencyPaths, traceOrigins } from '../../shared/traffic';
 import { RoutePlayer, type LabProps } from './route-player';
@@ -7,7 +7,7 @@ import { Lessons } from './lessons';
 import { OutageLab } from './outage-lab';
 import { NetworkLab } from './network-lab';
 import { egressSources } from '../../shared/egress';
-import { autoArrange } from './workspace-diagram';
+import { usePreviewLayout } from './workspace-diagram';
 import './traffic.css';
 
 export function TrafficLab({ startNetwork, sample, ...props }: LabProps & { startNetwork?: boolean; sample?: boolean }) {
@@ -28,15 +28,7 @@ export function TrafficLab({ startNetwork, sample, ...props }: LabProps & { star
 
 function DependencyLab({ graph, icons, focusId, outage, lessons }: LabProps & { outage: boolean; lessons: boolean }) {
   const senders = traceOrigins(graph);
-  const [layout, setLayout] = useState(graph.positions.length || !senders.length ? graph : null);
-  useEffect(() => {
-    if (layout) return;
-    let active = true;
-    void autoArrange(graph).then(positions => {
-      if (active) setLayout({ ...graph, positions });
-    }).catch(() => { if (active) setLayout(graph); });
-    return () => { active = false; };
-  }, [graph, layout]);
+  const layout = usePreviewLayout(graph);
   const connection = graph.connections.find(edge => edge.kind === 'dependency' && edge.id === focusId);
   const [source, setSource] = useState(() => connection?.source ?? senders.find(node => node.id === focusId)?.id ??
     graph.connections.find(edge => edge.kind === 'dependency' && edge.target === focusId)?.source ?? senders[0]?.id);
