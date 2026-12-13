@@ -62,13 +62,15 @@ export async function autoArrange(architecture: WorkspaceArchitecture) {
 }
 
 export function WorkspaceDiagram({
-  architecture, icons, selectedId, editable, onSelect, onMove, onConnect, compact = false,
+  architecture, icons, selectedId, onEdgeSelect, emptyText, editable, onSelect, onMove, onConnect, compact = false,
 }: {
   architecture: WorkspaceArchitecture;
   icons?: ResourceIcons;
   selectedId?: string | null;
   editable: boolean;
   compact?: boolean;
+  emptyText?: string;
+  onEdgeSelect?: (id: string) => void;
   onSelect?: (id: string | null) => void;
   onMove?: (id: string, point: Point) => void;
   onConnect?: (source: string, target: string) => void;
@@ -93,10 +95,11 @@ export function WorkspaceDiagram({
             edges={architecture.connections.map(edge => ({
               id: edge.id, source: edge.source, target: edge.target, label: edge.label,
               markerEnd: { type: MarkerType.ArrowClosed, color: '#6c7d96' },
-              style: { stroke: '#6c7d96', strokeDasharray: edge.kind === 'association' ? '5 4' : undefined },
+              style: { stroke: selectedId === edge.id ? '#4154bd' : '#6c7d96', strokeWidth: selectedId === edge.id ? 3 : 1.5, strokeDasharray: edge.kind === 'association' ? '5 4' : undefined },
             }))}
             onNodesChange={onNodesChange} elementsSelectable={false} nodesDraggable={editable}
             nodesConnectable={editable} onNodeClick={(_event, node) => onSelect?.(node.id)}
+            onEdgeClick={(_event, edge) => onEdgeSelect?.(edge.id)}
             onPaneClick={() => onSelect?.(null)}
             onNodeDragStop={(_event, node) => onMove?.(node.id, {
               x: Math.max(0, Math.round(node.position.x)),
@@ -108,7 +111,7 @@ export function WorkspaceDiagram({
             <Background color="#c9d4e8" gap={18} />
             <Controls showInteractive={false} aria-label="構成図のズーム操作" />
           </ReactFlow>
-        : <Center h="100%" p="lg"><Text c="dimmed">部品を追加するか、Codex に構成案を相談してください。</Text></Center>}
+        : <Center h="100%" p="lg"><Text c="dimmed">{emptyText ?? '部品を追加するか、Codex に構成案を相談してください。'}</Text></Center>}
     </Card>
   );
 }

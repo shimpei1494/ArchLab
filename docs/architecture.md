@@ -45,3 +45,14 @@ Codex フォーム生成の完了応答は、生成開始時のリビジョン I
 
 - [AWS VPC Gateway Endpoint のルーティング](https://docs.aws.amazon.com/vpc/latest/privatelink/gateway-endpoints.html)
 - [AWS VPC NAT Gateway](https://docs.aws.amazon.com/vpc/latest/userguide/vpc-nat-gateway.html)
+
+## 個人設定とリポジトリ分析
+
+Main は端末のユーザーデータ内の `model-preferences.json` にモデルの個人設定を保存する。会話と分析の送信時に指定を解決し、明示指定があれば同じ App Server の一覧とスレッド開始応答を照合する。認証情報は Codex が管理する。
+
+Git リポジトリのルートはネイティブのフォルダー選択で取得し、プロジェクトごとに `repositories` へ記録する。Main は選択された相対パスを Git の一覧と照合し、抜粋のプレビューを作る。送信時に対象の版とハッシュを再検査し、確認済みの資料を隔離した作業場所の Codex に渡す。分析結果は構成スキーマ、参照 ID、ファイルと行範囲を検証して `analyses` に保存する。送信した抜粋はこのテーブルに保存しない。分析の根拠を開くときは元ファイルを読み直し、ハッシュが一致した行を表示する。
+
+分析結果は参照用の構成として表示する。取り込みは編集用の下書きとの差分を作って承認を待つ。キャンバスでの追加質問では、分析結果の構成、要約、判定区分、選択中の ID を渡す。説明の応答に含まれる参照 ID は分析結果と照合し、対応する部品や接続へ移動できるようにする。
+
+- [モデル選択](adr/0007-codex-model-selection.md)
+- [リポジトリ分析](adr/0008-local-repository-analysis.md)

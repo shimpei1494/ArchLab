@@ -18,7 +18,9 @@ import {
   type Project,
   type WorkspaceUpdate,
 } from '../shared/project';
-import { architectureDrafts, conversationTurns, formGenerations, projects, revisions } from './schema';
+import type { ModelTrace } from '../shared/models';
+import type { Analysis } from '../shared/repository';
+import { analyses, repositories, architectureDrafts, conversationTurns, formGenerations, projects, revisions } from './schema';
 
 export function openProjectStore(path: string, migrationsFolder: string) {
   const connection = new DatabaseSync(path);
@@ -157,9 +159,10 @@ export function openProjectStore(path: string, migrationsFolder: string) {
           .orderBy(desc(formGenerations.id))
           .all();
       },
-      saveConversationTurn(revisionId: number, question: string, answer: string, draftVersion: string | null = null) {
+      saveConversationTurn(revisionId: number, question: string, answer: string, draftVersion: string | null = null,
+        trace?: ModelTrace, analysisId?: string) {
         return db.insert(conversationTurns).values({
-          revisionId, question, answer, draftVersion, createdAt: new Date().toISOString(),
+          revisionId, question, answer, draftVersion, trace, analysisId, createdAt: new Date().toISOString(),
         }).returning().get();
       },
       listConversation(input: unknown, recentLimit?: number) {
@@ -171,11 +174,26 @@ export function openProjectStore(path: string, migrationsFolder: string) {
           answer: conversationTurns.answer,
           createdAt: conversationTurns.createdAt,
           draftVersion: conversationTurns.draftVersion,
+          trace: conversationTurns.trace,
+          analysisId: conversationTurns.analysisId,
         }).from(conversationTurns)
           .innerJoin(revisions, eq(conversationTurns.revisionId, revisions.id))
           .where(eq(revisions.projectId, id));
         if (recentLimit === undefined) return query.orderBy(asc(conversationTurns.id)).all();
         return query.orderBy(desc(conversationTurns.id)).limit(recentLimit).all().reverse();
+      },
+      repository(projectId: number) {
+        return db.select().from(repositories).where(eq(repositories.projectId, projectId)).get()?.root;
+      },
+      linkRepository(projectId: number, root: string) {
+        db.insert(repositories).values({ projectId, root }).run();
+      },
+      latestAnalysis(projectId: number) {
+        return db.select().from(analyses).where(eq(analyses.projectId, projectId))
+          .orderBy(desc(analyses.id)).limit(1).get()?.data;
+      },
+      saveAnalysis(projectId: number, data: Analysis) {
+        db.insert(analyses).values({ projectId, data }).run();
       },
       close: () => connection.close(),
     };

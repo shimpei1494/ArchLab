@@ -11,6 +11,9 @@ export const projectChannels = {
 } as const;
 
 export const codexChannels = {
+  models: 'codex:models',
+  preferences: 'codex:preferences',
+  setPreferences: 'codex:set-preferences',
   generate: 'codex:generate-waf-form',
   cancel: 'codex:cancel-generation',
   preview: 'codex:generation-preview',
@@ -20,4 +23,15 @@ export const codexChannels = {
   conversationPreview: 'codex:conversation-preview',
   cancelConversation: 'codex:cancel-conversation',
   acceptArchitecture: 'codex:accept-architecture',
+} as const;
+
+export const repositoryChannels = {
+  open: 'repository:open',
+  info: 'repository:info',
+  inventory: 'repository:inventory',
+  preview: 'repository:preview',
+  analyze: 'repository:analyze',
+  cancel: 'repository:cancel',
+  propose: 'repository:propose',
+  evidence: 'repository:evidence',
 } as const;

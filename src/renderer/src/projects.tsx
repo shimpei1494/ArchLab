@@ -36,6 +36,23 @@ export function Projects({ active, onOpen }: { active: number; onOpen: (project:
     <Stack gap="lg">
       <Title order={1}>プロジェクト</Title>
       {error && <Alert role="alert" color="red">{error}</Alert>}
+      <Card withBorder padding="lg">
+        <Group justify="space-between">
+          <div>
+            <Title order={2}>アプリのコードから設計を始める</Title>
+            <Text size="sm" c="dimmed">Git のルートを選びます。送信前に対象ファイルを確認できます。</Text>
+          </div>
+          <Button disabled={busy} onClick={async () => {
+            setBusy(true);
+            setError(null);
+            try {
+              const next = await window.repository.open();
+              if (next) onOpen(next);
+            } catch { setError('コミットのある Git リポジトリのルートを選んでください。'); }
+            finally { setBusy(false); }
+          }}>リポジトリを開く</Button>
+        </Group>
+      </Card>
       {projects ? (
         <Stack gap="sm" component="ul" className="history" aria-label="保存済みプロジェクト">
           {projects.map(project => (

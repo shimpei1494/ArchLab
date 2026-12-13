@@ -4,9 +4,9 @@ import { resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import * as v from 'valibot';
 
-const probe = v.safeParse(v.picklist(['status', 'login', 'tools', 'search', 'cancel']), process.argv[2] ?? 'status');
+const probe = v.safeParse(v.picklist(['status', 'models', 'login', 'tools', 'search', 'cancel']), process.argv[2] ?? 'status');
 if (!probe.success) {
-  throw new Error('Usage: npm run probe:codex -- status|login|tools|search|cancel');
+  throw new Error('Usage: npm run probe:codex -- status|models|login|tools|search|cancel');
 }
 const mode = probe.output;
 
@@ -96,6 +96,15 @@ async function run() {
   const { account } = v.parse(v.object({ account: v.nullable(object) }), await request('account/read'));
   if (mode === 'status') {
     console.log({ connected: true, accountType: account?.type ?? null });
+    return;
+  }
+  if (mode === 'models') {
+    const models = v.object({ data: v.array(v.object({
+      model: v.string(), displayName: v.string(), hidden: v.boolean(), isDefault: v.boolean(),
+      supportedReasoningEfforts: v.array(v.object({ reasoningEffort: v.string() })),
+    })) });
+    const page = v.parse(models, await request('model/list', { includeHidden: false, limit: 100 }));
+    console.log({ visibleOnFirstPage: page.data.filter(model => !model.hidden).length });
     return;
   }
   if (mode === 'login') {

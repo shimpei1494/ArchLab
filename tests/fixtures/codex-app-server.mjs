@@ -10,6 +10,29 @@ const send = (message) => process.stdout.write(JSON.stringify(message) + '\n');
 const notify = (method, params) => send({ method, params: { threadId, turnId, ...params } });
 
 let experimentalApi = false;
+let selectedModel;
+const models = ['mock-sol', 'mock-astra'].map((model, index) => ({
+  model, displayName: model, hidden: false, isDefault: index === 0,
+  supportedReasoningEfforts: [{ reasoningEffort: 'low' }, ...(index ? [{ reasoningEffort: 'high' }] : [])],
+}));
+
+function analyze(files) {
+  if (files.some(f => /FORBIDDEN/.test(f.text))) throw new Error('Unapproved content');
+  const path = files.find(f => f.path.endsWith('.ts'))?.path ?? files[0].path;
+  const infra = files.find(f => f.path.endsWith('.tf'));
+  const fact = (target, layer, file) => ({ target, setting: null, layer, status: 'confirmed',
+    source: {path: file, start: 1, end: files[0].text.includes('BAD_LINE') ? 9000 : 1} });
+  return {
+    summary: '写真を保存する API です。',
+    architecture: {
+      region: 'ap-northeast-1',
+      resources: [resource('api', 'application', '画像 API'), resource('bucket', 's3', '画像バケット')],
+      connections: [{ id: 'upload', source: 'api', target: 'bucket', kind: 'dependency', label: '保存' }],
+    },
+    facts: [fact('api', 'application', path), fact('bucket', infra ? 'infra' : 'application', infra?.path ?? path),
+      fact('upload', 'application', path)],
+  };
+}
 
 function resource(id, kind, name, parentId = null) {
   return { id, kind, name, purpose: '', parentId, settings: [] };
@@ -52,18 +75,26 @@ lines.on('line', line => {
     send({ id, error: { code: -32600, message: 'thread/start.environments requires experimentalApi capability' } });
     return;
   }
+  if (method === 'thread/start') selectedModel = params.model ?? 'mock-sol';
   const result = {
     initialize: {},
     'account/read': { account: { type: 'chatgpt' } },
-    'thread/start': { thread: { id: threadId } },
+    'model/list': params?.cursor ? { data: models.slice(1), nextCursor: null } : { data: models.slice(0,1), nextCursor: 'more' },
+    'thread/start': { thread: { id: threadId }, model: selectedModel },
     'turn/start': { turn: { id: turnId } },
   }[method];
 
   if (method === 'turn/start') {
     let source = form;
     if (params.input[0].text.startsWith('{')) {
-      const { architecture, revisionId, recentTurns, question } = JSON.parse(params.input[0].text);
-      if (params.outputSchema) source = JSON.stringify(design(architecture, question));
+      const { architecture, revisionId, recentTurns, question, files, repository, selection } = JSON.parse(params.input[0].text);
+      if (files) source = JSON.stringify(analyze(files));
+      else if (params.input[0].text.includes('LOCAL_ONLY')) throw new Error('Code resent');
+      else if (repository && params.outputSchema?.properties?.references) source = JSON.stringify({
+        answer: [selectedModel, params.effort, repository.summary, selection].join(' / '),
+        references: ['bucket', 'missing-reference'],
+      });
+      else if (params.outputSchema) source = JSON.stringify(design(architecture, question));
       else if (architecture.resources) source = `現在の図に「${architecture.resources.map(node => node.name).join('、')}」があります。`;
       else {
         const waf = architecture.frontend.wafEnabled ? '有効' : '無効';

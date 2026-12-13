@@ -8,6 +8,8 @@ import {
 } from '../../shared/architecture';
 import type { ArchitectureProposal } from '../../shared/codex';
 import { asWorkspace, projectContext, type Project, type WorkspaceUpdate } from '../../shared/project';
+import type { RepositoryInfo } from '../../shared/repository';
+import { AnalysisPanel, analysisView, RepositoryDialog, type Layer } from './repository';
 import { Conversation } from './conversation';
 import { autoArrange, WorkspaceDiagram } from './workspace-diagram';
 
@@ -21,6 +23,7 @@ export function Workspace({ project, onProject }: { project: Project; onProject:
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [tab, setTab] = useState<string | null>('resources');
   const [proposal, setProposal] = useState<ArchitectureProposal | null>(null);
+  const conversationPanel = useRef<HTMLDivElement>(null);
   const [showConversation, setShowConversation] = useState(false);
   const [arrangement, setArrangement] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -30,7 +33,39 @@ export function Workspace({ project, onProject }: { project: Project; onProject:
   const context = projectContext(project);
   const architecture = useMemo(() => asWorkspace(context.architecture), [context.architecture]);
   const request = { projectId: project.id, version: context.version };
-  const displayed = proposal?.architecture ?? architecture;
+  const [repository, setRepository] = useState<RepositoryInfo | null>(null);
+  const [scanning, setScanning] = useState(false);
+  const [inspecting, setInspecting] = useState(false);
+  const [layer, setLayer] = useState<Layer>('all');
+  const [factId, setFactId] = useState<string | null>(null);
+  const analysis = repository?.analysis;
+  const reference = useMemo(() => inspecting && analysis ? analysisView(analysis, layer) : null, [analysis, inspecting, layer]);
+  const [layout, setLayout] = useState<{ graph: WorkspaceArchitecture; positions: WorkspaceArchitecture['positions'] }>();
+  useEffect(() => {
+    if (!reference?.resources.length) return;
+    let active = true;
+    void autoArrange(reference).then(positions => {
+      if (active) setLayout({ graph: reference, positions });
+    }).catch(() => { /* The deterministic layout remains available. */ });
+    return () => { active = false; };
+  }, [reference]);
+  const arranged = reference && layout?.graph === reference;
+  const displayed = useMemo(() => proposal?.architecture ??
+    (arranged ? { ...reference, positions: layout.positions } : reference ?? architecture),
+  [proposal, arranged, reference, layout, architecture]);
+  const focusId = reference ? factId : selectedId;
+  const focus = displayed.resources.find(n => n.id === focusId)?.name ?? displayed.connections.find(e => e.id === focusId)?.label;
+
+  useEffect(() => {
+    let active = true;
+    void window.repository.info(project.id).then(info => {
+      if (!active) return;
+      setRepository(info);
+      if (info && !info.analysis) setScanning(true);
+      if (info?.analysis && !architecture.resources.length) setInspecting(true);
+    }).catch(() => { if (active) setNotice({ color: 'red', text: '分析履歴を読み込めませんでした。' }); });
+    return () => { active = false; };
+  }, [project.id]);
   const selected = architecture.resources.find(node => node.id === selectedId);
 
   useEffect(() => {
@@ -135,57 +170,107 @@ export function Workspace({ project, onProject }: { project: Project; onProject:
     });
   }
 
-  const editable = !busy && proposal === null;
+  const editable = !busy && proposal === null && !reference;
   return (
     <Stack gap="md">
       <Group justify="space-between" align="center">
         <Group gap="sm">
           <Title order={2}>構成キャンバス</Title>
-          <Badge variant="light" color={proposal ? 'indigo' : 'gray'}>{proposal ? '提案のプレビュー' : project.draft ? '編集中の下書き' : '保存済み'}</Badge>
+          <Badge variant="light" color={proposal ? 'indigo' : 'gray'}>{proposal ? '提案のプレビュー' : reference ? '分析・参照専用' : project.draft ? '編集中の下書き' : '保存済み'}</Badge>
         </Group>
         <Group gap="xs">
+          <Button variant="default" disabled={busy || !!proposal} onClick={() => void run(async () => {
+            if (!repository) {
+              if (!await window.repository.open(project.id)) return;
+              setRepository(await window.repository.info(project.id));
+            }
+            setScanning(true);
+          })}>{repository ? analysis ? '追加分析' : '分析を設定' : 'リポジトリを開く'}</Button>
           <Button variant="default" onClick={() => setShowConversation(!showConversation)}>
             {showConversation ? '会話を閉じる' : 'Codex に相談'}
           </Button>
-          <Button variant="default" disabled={!editable || !architecture.resources.length}
-            onClick={() => void run(async () => {
-              const positions = await autoArrange(architecture);
-              if (await writeDraft({ ...architecture, positions })) setArrangement(value => value + 1);
-            })}>自動配置</Button>
-          <Button variant="default" disabled={!editable || !architecture.resources.length}
-            onClick={() => void run(async () => {
-              const result = await window.project.exportDrawio(request);
-              if (result === 'saved') setNotice({ color: 'green', text: '構成図を書き出しました。' });
-              if (result === 'stale') {
-                onProject(await window.project.read(project.id));
-                setNotice({ color: 'orange', text: '構成が更新されました。確認してから書き出してください。' });
-              }
-            })}>.drawio 書き出し</Button>
-          <Button disabled={!editable || !project.draft} onClick={() => void run(async () => {
-            handleUpdate(await window.project.saveDraft(request), '構成を変更履歴に保存しました。');
-          })}>構成を保存</Button>
+          {!reference && <>
+            <Button variant="default" disabled={!editable || !architecture.resources.length}
+              onClick={() => void run(async () => {
+                const positions = await autoArrange(architecture);
+                if (await writeDraft({ ...architecture, positions })) setArrangement(value => value + 1);
+              })}>自動配置</Button>
+            <Button variant="default" disabled={!editable || !architecture.resources.length}
+              onClick={() => void run(async () => {
+                const result = await window.project.exportDrawio(request);
+                if (result === 'saved') setNotice({ color: 'green', text: '構成図を書き出しました。' });
+                if (result === 'stale') {
+                  onProject(await window.project.read(project.id));
+                  setNotice({ color: 'orange', text: '構成が更新されました。確認してから書き出してください。' });
+                }
+              })}>.drawio 書き出し</Button>
+            <Button disabled={!editable || !project.draft} onClick={() => void run(async () => {
+              handleUpdate(await window.project.saveDraft(request), '構成を変更履歴に保存しました。');
+            })}>構成を保存</Button>
+          </>}
         </Group>
       </Group>
+      {repository && scanning && <RepositoryDialog projectId={project.id} previous={analysis}
+        close={() => setScanning(false)} complete={result => {
+          setRepository({ ...repository, analysis: result });
+          setScanning(false);
+          setProposal(null);
+          setInspecting(true);
+          setLayer('all');
+          setFactId(null);
+        }} />}
+      {repository && !proposal && <Group gap="sm" className="repo-toolbar">
+        <Text fw={600} size="sm">{repository.name}</Text>
+        {analysis && <>
+          <Button size="xs" variant={reference ? 'subtle' : 'light'} onClick={() => setInspecting(false)}>編集中の構成</Button>
+          <Button size="xs" variant={reference ? 'light' : 'subtle'} onClick={() => setInspecting(true)}>分析結果</Button>
+          <Text c="dimmed" size="xs">分析 {analysis.id.slice(0, 8)} ・ {new Date(analysis.createdAt).toLocaleString('ja-JP')}</Text>
+        </>}
+      </Group>}
       {notice && <Alert role="status" color={notice.color}>{notice.text}</Alert>}
       <div className="workspace-grid">
-        <WorkspaceDiagram key={proposal?.id ?? `${arrangement}-${displayed.resources.length === 0 ? 'empty' : 'diagram'}`}
-          architecture={displayed} icons={icons} editable={editable} selectedId={selectedId}
-          onSelect={selectResource} onMove={updatePosition}
-          onConnect={(source, target) => {
-            const wafAssociation = architecture.resources.find(node => node.id === source)?.kind === 'waf'
-              && architecture.resources.find(node => node.id === target)?.kind === 'cloudfront';
-            updateConnection({
-              id: crypto.randomUUID(), source, target, label: wafAssociation ? '関連付け' : '依存関係',
-              kind: wafAssociation ? 'association' : 'dependency',
-            });
-          }} />
+        <div className="workspace-main">
+          <WorkspaceDiagram key={proposal?.id ?? (reference ? analysis?.id + layer + String(arranged) : null) ?? `${arrangement}-${displayed.resources.length === 0 ? 'empty' : 'diagram'}`}
+            architecture={displayed} icons={icons} editable={editable} selectedId={focusId}
+            emptyText={reference ? 'この分類の根拠は見つかりませんでした。' : undefined}
+            onEdgeSelect={reference ? setFactId : undefined}
+            onSelect={reference ? setFactId : selectResource} onMove={updatePosition}
+            onConnect={(source, target) => {
+              const wafAssociation = architecture.resources.find(node => node.id === source)?.kind === 'waf'
+                && architecture.resources.find(node => node.id === target)?.kind === 'cloudfront';
+              updateConnection({
+                id: crypto.randomUUID(), source, target, label: wafAssociation ? '関連付け' : '依存関係',
+                kind: wafAssociation ? 'association' : 'dependency',
+              });
+            }} />
+          {showConversation && <div ref={conversationPanel}><Conversation project={project} onProposal={setProposal}
+            analysisId={analysis?.id} selection={focus && !proposal ? focusId ?? undefined : undefined}
+            onReference={proposal ? undefined : id => {
+              setInspecting(true);
+              setLayer('all');
+              setFactId(id);
+              conversationPanel.current?.previousElementSibling?.scrollIntoView({ block: 'center' });
+            }}
+            focus={proposal ? undefined : focus} /></div>}
+        </div>
         {proposal ? (
           <ProposalReview base={architecture} proposed={proposal.architecture} busy={busy}
             stale={proposal.version !== context.version} onDismiss={() => setProposal(null)}
             onAccept={() => void run(async () => {
               handleUpdate(await window.codex.acceptArchitecture(project.id, proposal.id), '提案を下書きに反映しました。');
+              setInspecting(false);
+              setSelectedId(null);
               setProposal(null);
             })} />
+        ) : reference && analysis ? (
+          <Card withBorder padding="md" className="workspace-inspector">
+            <AnalysisPanel key={analysis.id} projectId={project.id} analysis={analysis} base={architecture}
+              version={context.version} layer={layer} setLayer={setLayer} selected={factId} select={setFactId}
+              propose={setProposal} consult={() => {
+                setShowConversation(true);
+                requestAnimationFrame(() => conversationPanel.current?.querySelector('textarea')?.focus());
+              }} />
+          </Card>
         ) : (
           <Card withBorder padding="md" className="workspace-inspector">
             <Tabs value={tab} onChange={setTab}>
@@ -233,7 +318,7 @@ export function Workspace({ project, onProject }: { project: Project; onProject:
           </Card>
         )}
       </div>
-      {showConversation && <Conversation project={project} onProposal={setProposal} />}
+
     </Stack>
   );
 }

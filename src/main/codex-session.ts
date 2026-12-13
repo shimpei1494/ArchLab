@@ -3,7 +3,21 @@ import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import * as v from 'valibot';
-import type { GenerationResult } from '../shared/codex';
+import type { GenerationResult, ModelResult } from '../shared/codex';
+import { supported, type Choice, type ModelInfo, type ModelTrace } from '../shared/models';
+
+type Options = {
+  prompt: string; outputLimit: number; instructions?: string; outputSchema?: object; choice?: Choice;
+};
+type ListOptions = { list: true };
+
+const modelPage = v.object({
+  data: v.array(v.object({
+    model: v.string(), displayName: v.string(), hidden: v.boolean(), isDefault: v.boolean(),
+    supportedReasoningEfforts: v.array(v.object({ reasoningEffort: v.string() })),
+  })),
+  nextCursor: v.nullable(v.string()),
+});
 
 const record = v.looseObject({});
 const idSchema = v.object({ id: v.string() });
@@ -15,12 +29,17 @@ const envelope = v.object({
   error: v.optional(v.unknown()),
 });
 
+export function runCodexTurn(workspace: string, home: string, signal: AbortSignal,
+  preview: (source: string) => void, options: Options): Promise<GenerationResult>;
+export function runCodexTurn(workspace: string, home: string, signal: AbortSignal,
+  preview: (source: string) => void, options: ListOptions): Promise<ModelResult>;
 export async function runCodexTurn(
   workspace: string, codexHome: string, signal: AbortSignal, preview: (source: string) => void,
-  { prompt, outputLimit, instructions, outputSchema }: {
-    prompt: string; outputLimit: number; instructions?: string; outputSchema?: object;
-  },
-): Promise<GenerationResult> {
+  options: Options | ListOptions,
+): Promise<GenerationResult | ModelResult> {
+  type Result = GenerationResult | ModelResult;
+  const outputLimit = 'list' in options ? 0 : options.outputLimit;
+  let trace: ModelTrace = {};
   if (signal.aborted) return { status: 'cancelled' };
   mkdirSync(workspace, { recursive: true, mode: 0o700 });
   mkdirSync(codexHome, { recursive: true, mode: 0o700 });
@@ -48,9 +67,9 @@ export async function runCodexTurn(
   let finalText: string | undefined;
   const send = (message: object) => child.stdin.write(JSON.stringify(message) + '\n');
 
-  let resolveCompletion!: (result: GenerationResult) => void;
-  const completion = new Promise<GenerationResult>(resolve => { resolveCompletion = resolve; });
-  function finish(result: GenerationResult) {
+  let resolveCompletion!: (result: Result) => void;
+  const completion = new Promise<Result>(resolve => { resolveCompletion = resolve; });
+  function finish(result: Result) {
     if (settled) return;
     settled = true;
     resolveCompletion(result);
@@ -89,7 +108,7 @@ export async function runCodexTurn(
       const turn = v.parse(v.object({ id: v.string(), status: v.string() }), params.turn);
       if (turn.id !== turnId) return;
       if (turn.status === 'completed' && finalText?.trim() && finalText.length <= outputLimit) {
-        finish({ status: 'completed', source: finalText });
+        finish({ status: 'completed', source: finalText, trace });
       } else fail();
     }
   }
@@ -120,6 +139,27 @@ export async function runCodexTurn(
     send({ id, method, params });
   });
 
+  async function listModels() {
+    const models: ModelInfo[] = [];
+    const seen = new Set<string>();
+    let cursor: string | null = null;
+    do {
+      const page: v.InferOutput<typeof modelPage> = v.parse(modelPage, await request('model/list', { cursor, limit: 100, includeHidden: false }));
+      for (const item of page.data) {
+        if (item.hidden || models.some(m => m.model === item.model)) continue;
+        models.push({
+          model: item.model, displayName: item.displayName, isDefault: item.isDefault,
+          efforts: item.supportedReasoningEfforts.map(e => e.reasoningEffort),
+        });
+      }
+      cursor = page.nextCursor;
+      if (!cursor) break;
+      if (seen.has(cursor) || seen.size >= 50) throw new Error('Invalid model cursor');
+      seen.add(cursor);
+    } while (!settled);
+    return models;
+  }
+
   async function run() {
     await request('initialize', {
       clientInfo: { name: 'archlab', version: '0.0.0' },
@@ -128,13 +168,22 @@ export async function runCodexTurn(
     send({ method: 'initialized' });
     const { account } = v.parse(v.object({ account: v.nullable(record) }), await request('account/read'));
     if (account?.type !== 'chatgpt') return finish({ status: 'login-required' });
-    const { thread } = v.parse(v.object({ thread: idSchema }), await request('thread/start', {
+    if ('list' in options) return finish({ status: 'listed', models: await listModels() });
+    const { choice, instructions, prompt, outputSchema } = options;
+    if (choice && !supported(await listModels(), choice)) return fail('model/unavailable');
+    if (settled) return;
+    const { thread, model } = v.parse(v.object({ thread: idSchema, model: v.optional(v.string()) }), await request('thread/start', {
+      model: choice?.model,
       cwd: workspace, ephemeral: true, sandbox: 'read-only', approvalPolicy: 'never', environments: [],
       developerInstructions: instructions,
     }));
+    if (choice && model !== choice.model) return fail('model/unavailable');
+    if (settled) return;
+    trace = { requested: choice, actual: model };
     threadId = thread.id;
     const { turn } = v.parse(v.object({ turn: idSchema }), await request('turn/start', {
       threadId,
+      effort: choice?.effort,
       input: [{ type: 'text', text_elements: [], text: prompt }],
       outputSchema,
     }));

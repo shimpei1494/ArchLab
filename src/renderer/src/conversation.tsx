@@ -2,14 +2,20 @@ import { Alert, Badge, Button, Card, Group, Stack, Text, Textarea, Title } from 
 import { useEffect, useRef, useState } from 'react';
 import { maxDesignQuestionLength, maxQuestionLength, type ArchitectureProposal, type ConversationTurn } from '../../shared/codex';
 import { projectContext, type Project } from '../../shared/project';
+import { OneTimeModel } from './models';
+import type { Choice } from '../../shared/models';
 import { codexFailureMessage } from './codex-notice';
 
 const dateTime = new Intl.DateTimeFormat('ja-JP', { dateStyle: 'medium', timeStyle: 'short' });
 
-export function Conversation({ project, onProposal }: {
+export function Conversation({ project, onProposal, selection, analysisId, focus, onReference }: {
+  onReference?: (target: string) => void;
+  selection?: string; analysisId?: string; focus?: string;
   project: Project;
   onProposal?: (proposal: ArchitectureProposal | null) => void;
 }) {
+  const [links, setLinks] = useState<{ analysisId: string; items: { id: string; label: string }[] }>();
+  const [choice, setChoice] = useState<Choice>();
   const [turns, setTurns] = useState<ConversationTurn[] | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
   const [loadAttempt, setLoadAttempt] = useState(0);
@@ -49,13 +55,16 @@ export function Conversation({ project, onProposal }: {
     const limit = mode === 'design' ? maxDesignQuestionLength : maxQuestionLength;
     if (!question || question.length > limit || pendingQuestion || turns === null) return;
     setPendingQuestion(question);
+    setLinks(undefined);
+    setChoice(undefined);
     setPreview('');
     setNotice(null);
     if (mode === 'design') onProposal?.(null);
     try {
-      const result = await window.codex.ask({ projectId, question, mode, version: context.version });
+      const result = await window.codex.ask({ projectId, question, mode, choice, selection, analysisId, version: context.version });
       if (result.status === 'completed') {
         setTurns([...turns, result.turn]);
+        if (analysisId && result.references?.length) setLinks({ analysisId, items: result.references });
         setDraft('');
         if (result.proposal) onProposal?.(result.proposal);
       } else if (result.status === 'stale') {
@@ -95,16 +104,25 @@ export function Conversation({ project, onProposal }: {
             </Stack>
           </div>
         )}
+      {onReference && links && links.analysisId === analysisId && <Group gap="xs">
+        <Text size="sm" c="dimmed">図で確認</Text>
+        {links.items.map(item => <Button key={item.id} size="compact-sm" variant="light"
+          onClick={() => onReference(item.id)}>{item.label}</Button>)}
+      </Group>}
       <Card withBorder padding="lg" component="form" onSubmit={event => {
         event.preventDefault();
         void ask(onProposal ? 'design' : 'explain');
       }}>
         <Stack gap="sm">
+          {analysisId && <Text size="sm" c="indigo">分析結果を参照（コードの再送なし）</Text>}
+          {focus && <Text size="sm" fw={600}>選択中　{focus}</Text>}
           <Textarea label="質問" description={`${project.draft ? '表示中の下書き' : '保存済みの構成'}（Revision ${context.revisionId}）と直近の会話を Codex に送信します。`}
             placeholder={onProposal ? '例　写真共有アプリを作りたい。画像を保存し、サムネイルも作りたい。'
               : '例　この構成で AWS WAF を有効にすると何が変わりますか？'}
             autosize minRows={3} maxRows={6} maxLength={onProposal ? maxDesignQuestionLength : maxQuestionLength} value={draft}
             onChange={event => setDraft(event.currentTarget.value)} disabled={pendingQuestion !== null} />
+          <OneTimeModel purposes={onProposal ? ['explain','design'] : ['explain']} disabled={!!pendingQuestion}
+            choice={choice} onChange={setChoice} />
           {notice && <Alert role="status">{notice}</Alert>}
           <Group justify="flex-end">
             {pendingQuestion ? <Button type="button" variant="default" onClick={() => {
@@ -141,6 +159,9 @@ function Exchange({ question, answer, turn }: { question: string; answer: string
         </div>
         <div>
           <Text size="sm" fw={700} c="indigo" mb={4}>Codex</Text>
+          {turn?.trace && <Text size="xs" c="dimmed">{turn.trace.actual ?? turn.trace.requested?.model ?? 'Codex の既定'}
+            {turn.trace.requested?.effort && ' · ' + turn.trace.requested.effort}
+            {turn.analysisId && ' · 分析 ' + turn.analysisId.slice(0, 8)}</Text>}
           {!turn && <Text size="sm" c="dimmed" role="status">回答を生成中…</Text>}
           {answer && <Text className="conversation-text">{answer}</Text>}
         </div>

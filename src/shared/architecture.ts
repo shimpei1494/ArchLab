@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 export const resourceKinds = [
-  'ec2', 's3', 'cloudfront', 'dynamodb', 'waf', 'lambda', 'vpc', 'subnet', 'external', 'aws-service',
+  'ec2', 's3', 'cloudfront', 'dynamodb', 'waf', 'lambda', 'vpc', 'subnet', 'application', 'external', 'aws-service',
 ] as const;
 
 export type ResourceKind = typeof resourceKinds[number];
@@ -41,6 +41,7 @@ export const resourceCatalog: Record<ResourceKind, ResourceDefinition> = {
   subnet: { label: 'サブネット', mark: 'SUB', color: '#348164', settings: [
     cidr, { key: 'availabilityZone', label: 'アベイラビリティーゾーン' },
   ] },
+  application: { label: 'アプリ内部の処理', mark: 'APP', color: '#14746d', settings: [] },
   external: { label: '外部システム', mark: 'EXT', color: '#52647c', settings: [] },
   'aws-service': { label: 'その他の AWS サービス', mark: 'AWS', color: '#52647c', settings: [] },
 };
@@ -64,7 +65,7 @@ const connection = z.strictObject({
   label,
   kind: z.enum(['dependency', 'association']),
 });
-const graph = z.strictObject({
+export const graph = z.strictObject({
   region: z.string().regex(/^[a-z]{2}(?:-[a-z0-9]+)+-\d+$/).max(32),
   resources: z.array(resource).max(48),
   connections: z.array(connection).max(96),
@@ -131,15 +132,20 @@ export const architectureReplySchema = z.strictObject({
   proposal: graph.nullable(),
 });
 
-export const architectureReplyJsonSchema = z.toJSONSchema(architectureReplySchema, {
-  override({ jsonSchema }) {
-    // Keep value constraints in the app validator and send the model the structural schema.
-    delete jsonSchema.pattern;
-    delete jsonSchema.minLength;
-    delete jsonSchema.maxLength;
-    delete jsonSchema.maxItems;
-  },
-});
+export function modelSchema(schema: z.ZodType) {
+  return z.toJSONSchema(schema, {
+    override({ jsonSchema }) {
+      // Keep value constraints in the app validator and send the model the structural schema.
+      delete jsonSchema.pattern;
+      delete jsonSchema.minLength;
+      delete jsonSchema.maxLength;
+      delete jsonSchema.maxItems;
+      delete jsonSchema.minimum;
+      delete jsonSchema.maximum;
+    },
+  });
+}
+export const architectureReplyJsonSchema = modelSchema(architectureReplySchema);
 
 export function createWorkspace(region = 'ap-northeast-1'): WorkspaceArchitecture {
   return { schemaVersion: 2, region, resources: [], connections: [], positions: [] };

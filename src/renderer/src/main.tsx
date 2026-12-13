@@ -6,6 +6,7 @@ import { Projects } from './projects';
 import { GenerationHistory } from './generation-history';
 import { GenerativeUi } from './generative-ui';
 import { Conversation } from './conversation';
+import { ModelSettings } from './models';
 import { Workspace } from './workspace';
 import {
   Alert, Badge, Button, Card, createTheme, Group, MantineProvider, Modal,
@@ -55,6 +56,7 @@ function Shell() {
           <Link to="/conversation">会話</Link>
           <Link to="/history">変更履歴</Link>
         </nav>
+        <ModelSettings />
         {project && <Badge variant="light" color="gray">{projectContext(project).architecture.region}</Badge>}
       </header>
       <main className="content">
