@@ -5,7 +5,7 @@ import { open, realpath } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { promisify } from 'node:util';
 import { workspaceArchitectureSchema, type WorkspaceArchitecture } from '../shared/architecture';
-import { analysisReply, type Analysis, type Inventory, type Preview, type ScanRequest, type SourceMode } from '../shared/repository';
+import { analysisReply, type Analysis, type Change, type Inventory, type Preview, type ScanRequest, type SourceMode } from '../shared/repository';
 import type { ModelTrace } from '../shared/models';
 
 const exec = promisify(execFile);
@@ -78,6 +78,62 @@ async function readSource(root: string, mode: SourceMode, head: string, path: st
   }
   if (!text.trim() || text.includes('\0') || sensitive(text)) throw new Error('Excluded content');
   return text;
+}
+
+// Only the candidate picker needs this information. Preview and send still
+// validate the selected paths and bytes independently.
+export async function analysisInventory(root: string, mode: SourceMode, previous?: Analysis): Promise<Inventory> {
+  const list = await inventory(root, mode);
+  if (!previous) return list;
+  const changes = new Map<string, Change>();
+  const missing = new Set<string>();
+  const available = new Map(list.files.map(file => [file.path, file]));
+  let historyUnavailable = false;
+  if (previous.head !== list.head) {
+    try {
+      if (!/^[a-f0-9]{40,64}$/.test(previous.head)) throw new Error('Invalid base');
+      const entries = (await git(root, ['diff-tree', '--no-commit-id', '--no-renames', '--no-ext-diff',
+        '--no-textconv', '--name-status', '-r', '-z', previous.head, list.head])).split('\0');
+      for (let i = 0; i + 1 < entries.length; i += 2) {
+        const path = entries[i + 1];
+        if (exclusion(path)) continue;
+        if (entries[i] === 'D') {
+          if (!available.has(path)) missing.add(path);
+        } else changes.set(path, entries[i] === 'A' ? 'added' : 'modified');
+      }
+    } catch { historyUnavailable = true; }
+  }
+  // Working tree reads stay limited to the previous selection, even when
+  // the commit has not moved. A missing/unsafe file is never a deletion order.
+  for (const file of previous.files) {
+    const entry = available.get(file.path);
+    if (!entry || entry.excluded) { missing.add(file.path); continue; }
+    if (mode === 'head' && previous.mode === 'head' && !historyUnavailable && !changes.has(file.path)) continue;
+    try {
+      const text = await readSource(root, mode, list.head, file.path);
+      if (hash(text) === file.hash) changes.delete(file.path);
+      else changes.set(file.path, 'modified');
+    } catch { changes.set(file.path, 'unavailable'); }
+  }
+
+  const touched = new Set(previous.facts.filter(f => f.source &&
+    (changes.has(f.source.path) || missing.has(f.source.path))).map(f => f.target));
+  const neighbors = new Set(touched);
+  for (const edge of previous.architecture.connections) {
+    if ([edge.id, edge.source, edge.target].some(id => touched.has(id))) {
+      for (const id of [edge.id, edge.source, edge.target]) neighbors.add(id);
+    }
+  }
+  for (const { target, source } of previous.facts) {
+    if (source && neighbors.has(target) && !changes.has(source.path)) changes.set(source.path, 'related');
+  }
+  for (const file of list.files) {
+    if (file.excluded) continue;
+    file.change = changes.get(file.path);
+    if (file.change === 'unavailable') file.excluded = '前回の資料を再確認できません';
+  }
+  list.comparison = { base: previous.head, historyUnavailable, missing: [...missing] };
+  return list;
 }
 
 export async function previewFiles(root: string, request: ScanRequest): Promise<Preview> {

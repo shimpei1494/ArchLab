@@ -12,8 +12,10 @@ export const scanRequest = z.strictObject({
   depth: z.enum(['overview', 'detail']),
 });
 export type ScanRequest = z.infer<typeof scanRequest>;
+export type Change = 'added' | 'modified' | 'related' | 'unavailable';
 export type Inventory = {
-  name: string; head: string; files: { path: string; excluded?: string }[];
+  name: string; head: string; files: { path: string; excluded?: string; change?: Change }[];
+  comparison?: { base: string; missing: string[]; historyUnavailable: boolean };
 };
 export type Excerpt = { path: string; text: string; hash: string; truncated: boolean };
 export type Preview = {

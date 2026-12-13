@@ -10,7 +10,7 @@ import { choiceSchema, resolveChoice, type Choice, type ModelTrace, type Prefere
 import { asWorkspace, projectContext, projectIdSchema } from '../shared/project';
 import { analysisReply, scanRequest, sourceMode, type Analysis, type ScanRequest } from '../shared/repository';
 import type { openProjectStore } from './project-store';
-import { compareAnalyses, evidence, inventory, mergeAnalysis, previewFiles, validateAnalysis } from './repository';
+import { analysisInventory, compareAnalyses, evidence, inventory, mergeAnalysis, previewFiles, validateAnalysis } from './repository';
 
 type Result = { status: 'completed'; analysis: Analysis } | CodexFailure;
 type Dependencies = {
@@ -73,7 +73,8 @@ export function registerRepository(deps: Dependencies) {
   });
   ipcMain.handle(channels.inventory, (event, id: unknown, mode: unknown) => {
     assertSender(event);
-    return inventory(linked(id).root, sourceMode.parse(mode));
+    const { root, projectId } = linked(id);
+    return analysisInventory(root, sourceMode.parse(mode), store.latestAnalysis(projectId));
   });
   ipcMain.handle(channels.preview, async (event, input: unknown) => {
     assertSender(event);

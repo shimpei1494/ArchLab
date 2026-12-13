@@ -8,6 +8,7 @@ import { OneTimeModel } from './models';
 import { codexFailureMessage } from './codex-notice';
 
 const modes = { head: '最新コミット（HEAD）', tracked: '作業ツリー・追跡済み', untracked: '作業ツリー・未追跡も含む' };
+const changeLabels = { added: '追加', modified: '変更', related: '関連', unavailable: '確認不可' };
 const layers = { all: '全体', application: 'アプリ', infra: 'インフラ定義' };
 export type Layer = keyof typeof layers;
 
@@ -35,6 +36,7 @@ export function RepositoryDialog({ projectId, previous, close, complete }: {
   const [depth, setDepth] = useState<ScanRequest['depth']>(previous ? 'detail' : 'overview');
   const [inventory, setInventory] = useState<Inventory>();
   const [paths, setPaths] = useState<string[]>([]);
+  const [changesOnly, setChangesOnly] = useState(false);
   const [search, setSearch] = useState('');
   const [preview, setPreview] = useState<Preview>();
   const [choice, setChoice] = useState<Choice>();
@@ -46,6 +48,7 @@ export function RepositoryDialog({ projectId, previous, close, complete }: {
     setInventory(undefined);
     setError('');
     setPaths([]);
+    setChangesOnly(false);
     void window.repository.inventory(projectId, mode).then(list => {
       if (!active) return;
       setInventory(list);
@@ -59,7 +62,12 @@ export function RepositoryDialog({ projectId, previous, close, complete }: {
   useEffect(() => () => { void window.repository.cancel(); }, []);
 
   const available = useMemo(() => inventory?.files.filter(f => !f.excluded) ?? [], [inventory]);
-  const visible = available.filter(f => f.path.toLowerCase().includes(search.toLowerCase()));
+  const candidates = available.filter(f => f.change);
+  const changed = candidates.filter(f => f.change !== 'related');
+  const related = candidates.filter(f => f.change === 'related');
+  const visible = (changesOnly ? [...changed, ...related] : available)
+    .filter(f => f.path.toLowerCase().includes(search.toLowerCase()));
+  const comparison = inventory?.comparison;
   const excluded = inventory?.files.filter(f => f.excluded) ?? [];
   async function submit() {
     setError('');
@@ -98,6 +106,27 @@ export function RepositoryDialog({ projectId, previous, close, complete }: {
             data={[{ value:'overview', label:'概要（各ファイル先頭 3,000 文字）' },
               { value:'detail', label:'詳細（各ファイル先頭 24,000 文字）' }]} />
         </Group>
+        {comparison && <Alert title={'前回からの変更　' + comparison.base.slice(0, 8) + ' → ' + inventory?.head.slice(0, 8)}>
+          <Stack gap="xs">
+            <Text size="sm">追加・変更 {changed.length} 件　関連 {related.length} 件　削除・対象外 {comparison.missing.length} 件</Text>
+            <Text size="xs">コミット間の変更と、前回の根拠から接続を一つたどった関連ファイルを候補にします。
+              {mode !== 'head' && '未コミットの変更検出は前回分析したファイルのみです。他の作業ファイルは一覧から追加してください。'}
+              候補の選択で現在のチェックを置き換えます。</Text>
+            {comparison.historyUnavailable && <Text size="xs" c="orange">以前のコミットと比較できません。前回の分析ファイルをハッシュで照合しました。</Text>}
+            {comparison.missing.length > 0 && <details><summary>削除・対象外のパスを確認</summary>
+              <div className="repo-files">{comparison.missing.map(path => <Text size="xs" key={path}>{path}</Text>)}</div>
+              <Text size="xs">対象外になっても図の部品や接続は残ります。</Text>
+            </details>}
+            <Group gap="xs">
+              <Button size="xs" variant="white" disabled={!!busy || !changed.length}
+                onClick={() => setPaths(changed.slice(0, 50).map(f => f.path))}>変更のみ選択</Button>
+              <Button size="xs" variant="white" disabled={!!busy || !candidates.length}
+                onClick={() => setPaths([...changed, ...related].slice(0, 50).map(f => f.path))}>変更と関連を選択</Button>
+              <Checkbox label="差分候補のみ表示" checked={changesOnly} onChange={e => setChangesOnly(e.target.checked)} />
+            </Group>
+            {candidates.length > 50 && <Text size="xs">一括選択は変更を優先して先頭 50 件までです。</Text>}
+          </Stack>
+        </Alert>}
         <TextInput label="ファイル・ディレクトリを絞り込む" placeholder="例　backend/" value={search}
           onChange={event => setSearch(event.currentTarget.value)} />
         <Group justify="space-between">
@@ -109,7 +138,9 @@ export function RepositoryDialog({ projectId, previous, close, complete }: {
           </Group>
         </Group>
         <div className="repo-files">
-          {visible.slice(0, 300).map(({path}) => <Checkbox key={path} label={path} checked={paths.includes(path)}
+          {visible.slice(0, 300).map(({path, change}) => <Checkbox key={path}
+            label={<>{path} {change && <Badge size="xs" color={change === 'related' ? 'gray' : 'teal'}>{changeLabels[change]}</Badge>}</>}
+            checked={paths.includes(path)}
             disabled={!!busy || paths.length >= 50 && !paths.includes(path)}
             onChange={event => setPaths(event.target.checked ? [...paths, path] : paths.filter(p => p !== path))} />)}
           {visible.length > 300 && <Text size="sm">先頭 300 件を表示中。検索で絞り込めます。</Text>}
