@@ -60,6 +60,18 @@ async function start() {
     assertSender(event);
     return store.updateDraft(input);
   });
+  ipcMain.handle(projectChannels.listDesigns, (event, input: unknown) => {
+    assertSender(event);
+    return store.listDesigns(input);
+  });
+  ipcMain.handle(projectChannels.saveDesign, (event, input: unknown) => {
+    assertSender(event);
+    return store.saveDesign(input);
+  });
+  ipcMain.handle(projectChannels.restoreDesign, (event, input: unknown) => {
+    assertSender(event);
+    return store.restoreDesign(input);
+  });
   ipcMain.handle(projectChannels.saveDraft, (event, input: unknown) => {
     assertSender(event);
     return store.saveDraft(input);

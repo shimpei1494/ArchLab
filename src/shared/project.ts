@@ -105,7 +105,14 @@ export type WorkspaceUpdate = { status: 'updated' | 'stale'; project: Project };
 
 export type ApplyResult = { status: 'applied' | 'stale' | 'already-enabled'; project: Project };
 
+export const saveDesignSchema = workspaceContextSchema.extend({ name: z.string().trim().min(1).max(80) });
+export const restoreDesignSchema = workspaceContextSchema.extend({ designId: z.int().positive() });
+export type Design = { id: number; name: string; version: string; createdAt: string; architecture: WorkspaceArchitecture };
+
 export interface ProjectApi {
+  listDesigns(projectId: number): Promise<Design[]>;
+  saveDesign(input: z.infer<typeof saveDesignSchema>): Promise<WorkspaceUpdate>;
+  restoreDesign(input: z.infer<typeof restoreDesignSchema>): Promise<WorkspaceUpdate>;
   read(id?: number): Promise<Project>;
   list(): Promise<ProjectSummary[]>;
   create(name: string, empty?: boolean): Promise<Project>;

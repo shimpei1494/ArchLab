@@ -1,11 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
-import { asc, desc, eq } from 'drizzle-orm';
+import { and, asc, desc, eq } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-sqlite';
 import { migrate } from 'drizzle-orm/node-sqlite/migrator';
 import * as v from 'valibot';
 import { createWorkspace, workspaceArchitectureSchema } from '../shared/architecture';
 import {
+  asWorkspace, restoreDesignSchema, saveDesignSchema, type Design,
   architectureSchema,
   initialArchitecture,
   projectIdSchema,
@@ -20,7 +21,7 @@ import {
 } from '../shared/project';
 import type { ModelTrace } from '../shared/models';
 import type { Analysis } from '../shared/repository';
-import { analyses, repositories, architectureDrafts, conversationTurns, formGenerations, projects, revisions } from './schema';
+import { designs, analyses, repositories, architectureDrafts, conversationTurns, formGenerations, projects, revisions } from './schema';
 
 export function openProjectStore(path: string, migrationsFolder: string) {
   const connection = new DatabaseSync(path);
@@ -71,7 +72,55 @@ export function openProjectStore(path: string, migrationsFolder: string) {
       };
     }
 
+    type Writer = Pick<typeof db, 'insert' | 'select'>;
+    function snapshot(tx: Writer, project: Project, name: string) {
+      const { architecture, version } = projectContext(project);
+      tx.insert(designs).values({
+        projectId: project.id, name, version, createdAt: new Date().toISOString(),
+        architecture: JSON.stringify(workspaceArchitectureSchema.parse(asWorkspace(architecture))),
+      }).run();
+    }
+
+    function writeDraft(tx: Writer, project: Project, architecture: Design['architecture']): WorkspaceUpdate {
+      const value = {
+        projectId: project.id, baseRevisionId: project.revisions[0].id,
+        version: `draft-${randomUUID()}`, architecture: JSON.stringify(architecture),
+      };
+      tx.insert(architectureDrafts).values(value)
+        .onConflictDoUpdate({ target: architectureDrafts.projectId, set: value }).run();
+      return { status: 'updated', project: readProject(tx, project.id) };
+    }
+
     return {
+      listDesigns(input: unknown): Design[] {
+        const id = v.parse(projectIdSchema, input);
+        return db.select().from(designs).where(eq(designs.projectId, id)).orderBy(desc(designs.id)).all()
+          .map(({ id, name, version, architecture, createdAt }) => ({
+            id, name, version, createdAt, architecture: workspaceArchitectureSchema.parse(JSON.parse(architecture)),
+          }));
+      },
+      saveDesign(input: unknown): WorkspaceUpdate {
+        const { projectId, version, name } = saveDesignSchema.parse(input);
+        return db.transaction(tx => {
+          const project = readProject(tx, projectId);
+          if (projectContext(project).version !== version) return { status: 'stale', project };
+          snapshot(tx, project, name);
+          return { status: 'updated', project };
+        }, { behavior: 'immediate' });
+      },
+      restoreDesign(input: unknown): WorkspaceUpdate {
+        const { projectId, version, designId } = restoreDesignSchema.parse(input);
+        return db.transaction(tx => {
+          const project = readProject(tx, projectId);
+          if (projectContext(project).version !== version) return { status: 'stale', project };
+          const design = tx.select().from(designs)
+            .where(and(eq(designs.projectId, projectId), eq(designs.id, designId))).get();
+          if (!design) throw new Error('Unknown design');
+          const architecture = workspaceArchitectureSchema.parse(JSON.parse(design.architecture));
+          if (project.draft) snapshot(tx, project, '案 #' + design.id + ' 反映前の下書き');
+          return writeDraft(tx, project, architecture);
+        }, { behavior: 'immediate' });
+      },
       read(input?: unknown) {
         const id = v.parse(v.optional(projectIdSchema), input);
         return db.transaction(tx => readProject(tx, id));
@@ -91,15 +140,7 @@ export function openProjectStore(path: string, migrationsFolder: string) {
         return db.transaction(tx => {
           const project = readProject(tx, projectId);
           if (projectContext(project).version !== version) return { status: 'stale', project };
-          const value = {
-            projectId,
-            baseRevisionId: project.revisions[0].id,
-            version: `draft-${randomUUID()}`,
-            architecture: JSON.stringify(architecture),
-          };
-          tx.insert(architectureDrafts).values(value)
-            .onConflictDoUpdate({ target: architectureDrafts.projectId, set: value }).run();
-          return { status: 'updated', project: readProject(tx, projectId) };
+          return writeDraft(tx, project, architecture);
         }, { behavior: 'immediate' });
       },
       saveDraft(input: unknown): WorkspaceUpdate {

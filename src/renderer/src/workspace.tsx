@@ -10,6 +10,8 @@ import type { ArchitectureProposal } from '../../shared/codex';
 import { asWorkspace, projectContext, type Project, type WorkspaceUpdate } from '../../shared/project';
 import type { RepositoryInfo } from '../../shared/repository';
 import { AnalysisPanel, analysisView, RepositoryDialog, type Layer } from './repository';
+import { designDiff } from '../../shared/design-diff';
+import { DesignLibrary } from './design-library';
 import { TrafficLab } from './traffic-lab';
 import { Conversation } from './conversation';
 import { autoArrange, WorkspaceDiagram } from './workspace-diagram';
@@ -25,6 +27,7 @@ export function Workspace({ project, onProject }: { project: Project; onProject:
   const [tab, setTab] = useState<string | null>('resources');
   const [proposal, setProposal] = useState<ArchitectureProposal | null>(null);
   const conversationPanel = useRef<HTMLDivElement>(null);
+  const [library, setLibrary] = useState(false);
   const [tracing, setTracing] = useState(false);
   const [showConversation, setShowConversation] = useState(false);
   const [arrangement, setArrangement] = useState(0);
@@ -196,6 +199,7 @@ export function Workspace({ project, onProject }: { project: Project; onProject:
               {showConversation ? '会話を閉じる' : 'Codex に相談'}
             </Button>
             {!reference && <>
+              <Button variant="light" disabled={!editable} onClick={() => setLibrary(true)}>構成案を保存・比較</Button>
               <Button variant="default" disabled={!editable || !architecture.resources.length}
                 onClick={() => void run(async () => {
                   const positions = await autoArrange(architecture);
@@ -217,6 +221,13 @@ export function Workspace({ project, onProject }: { project: Project; onProject:
           </>}
         </Group>
       </Group>
+      {library && <DesignLibrary project={project} icons={icons} close={() => setLibrary(false)}
+        onUpdate={result => {
+          setLibrary(false);
+          setSelectedId(null);
+          setArrangement(value => value + 1);
+          handleUpdate(result, '構成案を下書きに反映しました。');
+        }} />}
       {repository && scanning && <RepositoryDialog projectId={project.id} previous={analysis}
         close={() => setScanning(false)} complete={result => {
           setRepository({ ...repository, analysis: result });
@@ -461,35 +472,7 @@ function ProposalReview({ base, proposed, busy, stale, onAccept, onDismiss }: {
   base: WorkspaceArchitecture; proposed: WorkspaceArchitecture;
   busy: boolean; stale: boolean; onAccept: () => void; onDismiss: () => void;
 }) {
-  function changes<T extends { id: string }>(before: T[], after: T[], describe: (value: T) => string) {
-    const previous = new Map(before.map(value => [value.id, value]));
-    const next = new Map(after.map(value => [value.id, value]));
-    return [
-      ...after.flatMap(value => {
-        const old = previous.get(value.id);
-        if (!old) return [`追加　${describe(value)}`];
-        return JSON.stringify(old) === JSON.stringify(value) ? [] : [`変更　${describe(old)} → ${describe(value)}`];
-      }),
-      ...before.filter(value => !next.has(value.id)).map(value => `削除　${describe(value)}`),
-    ];
-  }
-  const resourceLabels = new Map([...base.resources, ...proposed.resources].map(node => [node.id, node.name]));
-  function describeResource(node: Resource) {
-    const definition = resourceCatalog[node.kind];
-    const details = [
-      ...(node.name === definition.label ? [] : [definition.label]),
-      ...(node.purpose ? [node.purpose] : []),
-      ...(node.parentId ? [`所属 ${resourceLabels.get(node.parentId)}`] : []),
-      ...node.settings.map(field => `${definition.settings.find(option => option.key === field.key)?.label ?? field.key} ${field.value}`),
-    ];
-    return details.length ? `${node.name}（${details.join('、')}）` : node.name;
-  }
-  const diff = [
-    ...(base.region !== proposed.region ? [`リージョン　${base.region} → ${proposed.region}`] : []),
-    ...changes(base.resources, proposed.resources, describeResource),
-    ...changes(base.connections, proposed.connections, edge =>
-      `${resourceLabels.get(edge.source)} → ${resourceLabels.get(edge.target)}（${edge.label}）`),
-  ];
+  const diff = designDiff(base, proposed);
   return (
     <Card withBorder padding="md" className="workspace-inspector">
       <Stack gap="sm">

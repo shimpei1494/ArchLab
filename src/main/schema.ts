@@ -41,6 +41,15 @@ export const architectureDrafts = sqliteTable('architecture_drafts', {
   architecture: text('architecture').notNull(),
 });
 
+export const designs = sqliteTable('designs', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  projectId: integer('project_id').notNull().references(() => projects.id),
+  name: text('name').notNull(),
+  version: text('version').notNull(),
+  architecture: text('architecture').notNull(),
+  createdAt: text('created_at').notNull(),
+}, table => [index('designs_project_idx').on(table.projectId, table.id)]);
+
 export const repositories = sqliteTable('repositories', {
   projectId: integer('project_id').primaryKey().references(() => projects.id),
   root: text('root').notNull(),
