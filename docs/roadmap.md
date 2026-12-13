@@ -30,9 +30,12 @@ MIT での公開、無署名ビルドの配布、Codex CLI 同梱の有無は配
 2. ローカルリポジトリからアプリの依存関係とインフラ定義を図にし、部品や接続から根拠のコードを確認できるようにする。
 3. 選択した部品について質問し、回答に応じて根拠や構成差分を表示する。利用者が承認した改善案を下書きへ取り込めるところまでを完了条件とする。
 
-次は同じ構成データを使った通信経路と費用の比較に進む。最初の題材は NAT Gateway と DynamoDB Gateway Endpoint とする。続いて複数案の比較、Git 差分を使った再分析、障害シミュレーションと学習課題を扱う。
+同じ構成データを使った依存関係の再生と、EC2 から DynamoDB への IPv4 経路・NAT 月額比較を実装した。アニメーションの操作、経路を失う例、通信量変更に伴う差額、下書きの保持を Electron で検証した。
+
+次は複数案の保存と比較、Git 差分を使った再分析、障害シミュレーションと学習課題を扱う。
 
 - [ADR 0005 — 編集できる AWS 構成キャンバス](adr/0005-editable-architecture-workspace.md)
 - [ADR 0006 — AWS 構成図の draw.io 出力](adr/0006-drawio-export.md)
 - [ADR 0007 — Codex のモデル選択](adr/0007-codex-model-selection.md)
 - [ADR 0008 — ローカルリポジトリの分析](adr/0008-local-repository-analysis.md)
+- [ADR 0009 — 通信経路と NAT 料金の試算](adr/0009-traffic-simulation.md)

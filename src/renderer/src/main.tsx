@@ -1,8 +1,9 @@
 import '@mantine/core/styles.css';
 import './styles.css';
 import { ArchitectureDiagram } from './architecture-diagram';
+import type { ResourceIcons } from '../../shared/architecture';
+import { egressSources } from '../../shared/egress';
 import { TrafficLab } from './traffic-lab';
-import { NetworkLab } from './network-lab';
 import { Projects } from './projects';
 import { GenerationHistory } from './generation-history';
 import { GenerativeUi } from './generative-ui';
@@ -230,15 +231,18 @@ const networkRoute = createRoute({
   path: '/network',
   component: function Network() {
     const project = useAtomValue(projectAtom);
+    const [icons, setIcons] = useState<ResourceIcons>();
+    useEffect(() => { void window.project.readIcons().then(setIcons).catch(() => {}); }, []);
     if (!project) return null;
     const { architecture, version } = projectContext(project);
+    const graph = asWorkspace(architecture);
     return <Stack gap="lg">
       <div>
         <Title order={1}>通信経路シミュレーション</Title>
         <Text c="dimmed">{project.name} ・ {project.draft ? '下書き' : '保存済み'} ・ {architecture.region}</Text>
       </div>
-      <TrafficLab key={version} graph={asWorkspace(architecture)} />
-      {architecture.schemaVersion === 1 && <NetworkLab region={architecture.region} />}
+      <TrafficLab key={version} graph={graph} icons={icons} sample={architecture.schemaVersion === 1}
+        startNetwork={egressSources(graph).length > 0} />
     </Stack>;
   },
 });

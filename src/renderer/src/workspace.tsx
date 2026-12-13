@@ -235,7 +235,7 @@ export function Workspace({ project, onProject }: { project: Project; onProject:
         </>}
       </Group>}
       {notice && <Alert role="status" color={notice.color}>{notice.text}</Alert>}
-      {tracing && <TrafficLab graph={displayed} icons={icons} focusId={focusId} key={proposal?.id ?? context.version} />}
+      {tracing && <TrafficLab sample={!proposal && !reference && context.architecture.schemaVersion === 1} graph={displayed} icons={icons} focusId={focusId} key={proposal?.id ?? context.version} />}
       <div className="workspace-grid" hidden={tracing}>
         <div className="workspace-main">
           <WorkspaceDiagram key={proposal?.id ?? (reference ? analysis?.id + layer + String(arranged) : null) ?? `${arrangement}-${displayed.resources.length === 0 ? 'empty' : 'diagram'}`}

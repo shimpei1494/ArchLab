@@ -39,9 +39,13 @@ Codex フォーム生成の完了応答は、生成開始時のリビジョン I
 
 ## 通信経路シミュレーション
 
-固定シナリオの送信元は 10.0.0.0/16 の VPC 内にあるプライベートサブネットの EC2。DynamoDB Gateway Endpoint を関連付けた場合、同一リージョンの DynamoDB 宛て通信ではサービスのプレフィックスリストに対応するルートを優先する。公開 HTTPS サービスはこのルートに一致せず、NAT Gateway への既定ルートがある場合にそのルートを選ぶ。両経路に一致しなければ、ルートテーブルで終了する。
+「処理の流れ」は表示中の構成の依存関係を幅優先で探索し、送信元から宛先までの最短経路を一つ選ぶ。関連付けを除外し、循環する接続でも各ノードを一度だけ訪問する。React Flow 上の再生は論理的な依存を説明するもので、実際の通信の観測や到達性判定は行わない。
+
+「IPv4 経路と料金」は DynamoDB への依存がある EC2 を抽出し、送信元がプライベートサブネットにあると仮定する。DynamoDB Gateway Endpoint を関連付けた場合、同一リージョンの DynamoDB 宛て通信ではサービスのプレフィックスリストに対応するルートを優先する。公開 HTTPS サービスはこのルートに一致せず、NAT Gateway への既定ルートがある場合にそのルートを選ぶ。両経路に一致しなければ、ルートテーブルで終了する。
 
 この画面の入力は試行用の一時状態。NAT Gateway のパブリックサブネット側と Internet Gateway は構成済みと仮定する。判定は IPv4 の送信ルートに限定し、DNS、セキュリティグループ、ネットワーク ACL、エンドポイントポリシーは評価対象外。
+
+料金計算と経路図は `src/shared/egress.ts` の同じルート判定を使う。使用量と料金の計算はローカルで完結する。前提と未評価項目は [ADR 0009](adr/0009-traffic-simulation.md) に記録する。
 
 - [AWS VPC Gateway Endpoint のルーティング](https://docs.aws.amazon.com/vpc/latest/privatelink/gateway-endpoints.html)
 - [AWS VPC NAT Gateway](https://docs.aws.amazon.com/vpc/latest/userguide/vpc-nat-gateway.html)

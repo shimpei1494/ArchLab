@@ -47,10 +47,9 @@ const TraceContext = createContext<Trace | undefined>(undefined);
 
 function TrafficEdge(props: EdgeProps) {
   const trace = useContext(TraceContext);
-  const [path, x, y] = getBezierPath(props);
+  const [path] = getBezierPath(props);
   return <>
-    <BaseEdge id={props.id} path={path} markerEnd={props.markerEnd} style={props.style}
-      label={props.label} labelX={x} labelY={y} labelStyle={{ fontSize: 12, fontWeight: 600, fill: '#23355f' }} />
+    <BaseEdge id={props.id} path={path} markerEnd={props.markerEnd} style={props.style} />
     {trace?.active === props.id &&
       <path key={trace.sequence} d={path} pathLength={1} className="traffic-packet" aria-hidden="true"
         style={{ animationPlayState: trace.playing ? 'running' : 'paused' }}
@@ -86,11 +85,12 @@ export async function autoArrange(architecture: WorkspaceArchitecture) {
 }
 
 export function WorkspaceDiagram({
-  architecture, icons, selectedId, trace, onEdgeSelect, emptyText, editable, onSelect, onMove, onConnect, compact = false,
+  architecture, icons, selectedId, trace, routing, onEdgeSelect, emptyText, editable, onSelect, onMove, onConnect, compact = false,
 }: {
   architecture: WorkspaceArchitecture;
   icons?: ResourceIcons;
   trace?: Trace;
+  routing?: boolean;
   selectedId?: string | null;
   editable: boolean;
   compact?: boolean;
@@ -105,16 +105,16 @@ export function WorkspaceDiagram({
     type: 'workspace',
     parentId: resource.parentId ?? undefined,
     position,
-    width, height,
+    width: routing ? 116 : width, height: routing ? 98 : height,
     dragHandle: isGroup(resource.kind) ? '.workspace-node-label' : undefined,
     data: { resource, highlighted: selectedId === resource.id, icon: icons?.[resource.kind] },
-  })), [architecture, icons, selectedId]);
+  })), [architecture, icons, selectedId, routing]);
   const [nodes, setNodes, onNodesChange] = useNodesState(sourceNodes);
   useEffect(() => { setNodes(sourceNodes); }, [sourceNodes, setNodes]);
 
   return (
     <TraceContext.Provider value={trace}>
-      <Card component="section" withBorder padding={0} className="workspace-diagram" data-compact={compact}
+      <Card component="section" withBorder padding={0} className="workspace-diagram" data-routing={routing} data-compact={compact}
         aria-label="AWS 構成キャンバス">
         {architecture.resources.length
           ? <ReactFlow nodes={nodes} nodeTypes={nodeTypes} edgeTypes={edgeTypes}
@@ -124,7 +124,7 @@ export function WorkspaceDiagram({
                 const color = active ? '#4154bd' : included ? '#168476' : '#6c7d96';
                 return {
                   id: edge.id, type: trace ? 'traffic' : undefined,
-                  source: edge.source, target: edge.target, label: edge.label,
+                  source: edge.source, target: edge.target, label: trace ? undefined : edge.label,
                   markerEnd: { type: MarkerType.ArrowClosed, color },
                   style: {
                     stroke: !trace && selectedId === edge.id ? '#4154bd' : color,
@@ -143,7 +143,7 @@ export function WorkspaceDiagram({
                 y: Math.max(0, Math.round(node.position.y)),
               })}
               onConnect={connection => onConnect?.(connection.source, connection.target)}
-              fitView fitViewOptions={{ padding: 0.16, maxZoom: 1 }} minZoom={0.1} maxZoom={1.8}
+              fitView fitViewOptions={{ padding: trace ? 18 : 0.16, maxZoom: 1 }} minZoom={trace ? 0.025 : 0.1} maxZoom={1.8}
               aria-label={editable ? '構成図を編集' : 'AWS リソースの論理構成'}>
               <Background color="#c9d4e8" gap={18} />
               <Controls showInteractive={false} aria-label="構成図のズーム操作" />
