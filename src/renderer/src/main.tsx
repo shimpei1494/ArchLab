@@ -1,6 +1,7 @@
 import '@mantine/core/styles.css';
 import './styles.css';
 import { ArchitectureDiagram } from './architecture-diagram';
+import { TrafficLab } from './traffic-lab';
 import { NetworkLab } from './network-lab';
 import { Projects } from './projects';
 import { GenerationHistory } from './generation-history';
@@ -18,7 +19,7 @@ import {
 import { atom, useAtom, useAtomValue } from 'jotai';
 import { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { projectContext, type Project, type Proposal } from '../../shared/project';
+import { asWorkspace, projectContext, type Project, type Proposal } from '../../shared/project';
 
 const projectAtom = atom<Project | null>(null);
 const activeProjectKey = 'archlab.active-project';
@@ -229,7 +230,16 @@ const networkRoute = createRoute({
   path: '/network',
   component: function Network() {
     const project = useAtomValue(projectAtom);
-    return project && <NetworkLab region={project.architecture.region} />;
+    if (!project) return null;
+    const { architecture, version } = projectContext(project);
+    return <Stack gap="lg">
+      <div>
+        <Title order={1}>通信経路シミュレーション</Title>
+        <Text c="dimmed">{project.name} ・ {project.draft ? '下書き' : '保存済み'} ・ {architecture.region}</Text>
+      </div>
+      <TrafficLab key={version} graph={asWorkspace(architecture)} />
+      {architecture.schemaVersion === 1 && <NetworkLab region={architecture.region} />}
+    </Stack>;
   },
 });
 const projectsRoute = createRoute({

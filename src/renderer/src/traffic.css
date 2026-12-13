@@ -1,0 +1,71 @@
+.workspace-grid[hidden] { display: none; }
+.traffic-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(280px, 320px);
+  gap: 16px;
+  align-items: start;
+}
+.traffic-stage { min-width: 0; }
+.traffic-packet {
+  fill: none;
+  pointer-events: none;
+  stroke: #344ad0;
+  stroke-width: 11;
+  stroke-linecap: round;
+  stroke-dasharray: 0.01 1;
+  animation: traffic-motion 1.65s linear forwards;
+}
+@keyframes traffic-motion {
+  from { stroke-dashoffset: 0; }
+  to { stroke-dashoffset: -0.99; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .traffic-packet { animation-name: traffic-still; }
+  @keyframes traffic-still { from, to { stroke-dashoffset: -0.3; } }
+}
+.traffic-controls {
+  padding: 12px 0;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.traffic-steps {
+  list-style: none;
+  display: grid;
+  gap: 4px;
+  padding: 0;
+  margin: 0;
+  max-height: 18rem;
+  overflow: auto;
+}
+.traffic-steps button {
+  display: flex;
+  width: 100%;
+  text-align: left;
+  cursor: pointer;
+  border: 0;
+  background: transparent;
+  padding: 10px;
+  gap: 10px;
+  border-radius: 8px;
+  color: #34405c;
+  font-family: inherit;
+  font-weight: 600;
+  font-size: 13px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.traffic-steps small { display: block; color: #53647d; font-size: 12px; margin-top: 4px; }
+.traffic-steps button span {
+  flex: 0 0 24px;
+  height: 24px;
+  line-height: 24px;
+  text-align: center;
+  border-radius: 50%;
+  background: #eef1f7;
+}
+.traffic-steps button:hover { background: #f6f8fd; }
+.traffic-steps button[aria-current] { background: #eef1ff; color: #3447aa; }
+.traffic-steps button[aria-current] span { color: #fff; background: #4154bd; }
+@media (max-width: 860px) {
+  .traffic-grid { grid-template-columns: minmax(0, 1fr); }
+}

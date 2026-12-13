@@ -1,11 +1,11 @@
 import '@xyflow/react/dist/style.css';
 import { Card, Center, Text } from '@mantine/core';
 import {
-  Background, Controls, Handle, MarkerType, Position, ReactFlow, useNodesState,
+  Background, BaseEdge, getBezierPath, type EdgeProps, Controls, Handle, MarkerType, Position, ReactFlow, useNodesState,
   type Node, type NodeProps,
 } from '@xyflow/react';
 import ELK from 'elkjs/lib/elk.bundled.js';
-import { useEffect, useMemo } from 'react';
+import { createContext, useContext, useEffect, useMemo } from 'react';
 import {
   diagramNodes, isGroup, resourceCatalog, type Point, type Resource, type ResourceIcons, type WorkspaceArchitecture,
 } from '../../shared/architecture';
@@ -35,6 +35,30 @@ function ResourceNode({ data, isConnectable }: NodeProps<CanvasNode>) {
 
 const nodeTypes = { workspace: ResourceNode };
 
+export type Trace = {
+  route: string[];
+  active?: string;
+  playing: boolean;
+  sequence: number;
+  advance: () => void;
+};
+
+const TraceContext = createContext<Trace | undefined>(undefined);
+
+function TrafficEdge(props: EdgeProps) {
+  const trace = useContext(TraceContext);
+  const [path, x, y] = getBezierPath(props);
+  return <>
+    <BaseEdge id={props.id} path={path} markerEnd={props.markerEnd} style={props.style}
+      label={props.label} labelX={x} labelY={y} labelStyle={{ fontSize: 12, fontWeight: 600, fill: '#23355f' }} />
+    {trace?.active === props.id &&
+      <path key={trace.sequence} d={path} pathLength={1} className="traffic-packet" aria-hidden="true"
+        style={{ animationPlayState: trace.playing ? 'running' : 'paused' }}
+        onAnimationEnd={trace.advance} />}
+  </>;
+}
+const edgeTypes = { traffic: TrafficEdge };
+
 export async function autoArrange(architecture: WorkspaceArchitecture) {
   const nodes = diagramNodes({ ...architecture, positions: [] });
   const roots = nodes.filter(({ resource }) => resource.parentId === null);
@@ -62,10 +86,11 @@ export async function autoArrange(architecture: WorkspaceArchitecture) {
 }
 
 export function WorkspaceDiagram({
-  architecture, icons, selectedId, onEdgeSelect, emptyText, editable, onSelect, onMove, onConnect, compact = false,
+  architecture, icons, selectedId, trace, onEdgeSelect, emptyText, editable, onSelect, onMove, onConnect, compact = false,
 }: {
   architecture: WorkspaceArchitecture;
   icons?: ResourceIcons;
+  trace?: Trace;
   selectedId?: string | null;
   editable: boolean;
   compact?: boolean;
@@ -88,30 +113,43 @@ export function WorkspaceDiagram({
   useEffect(() => { setNodes(sourceNodes); }, [sourceNodes, setNodes]);
 
   return (
-    <Card component="section" withBorder padding={0} className="workspace-diagram" data-compact={compact}
-      aria-label="AWS 構成キャンバス">
-      {architecture.resources.length
-        ? <ReactFlow nodes={nodes} nodeTypes={nodeTypes}
-            edges={architecture.connections.map(edge => ({
-              id: edge.id, source: edge.source, target: edge.target, label: edge.label,
-              markerEnd: { type: MarkerType.ArrowClosed, color: '#6c7d96' },
-              style: { stroke: selectedId === edge.id ? '#4154bd' : '#6c7d96', strokeWidth: selectedId === edge.id ? 3 : 1.5, strokeDasharray: edge.kind === 'association' ? '5 4' : undefined },
-            }))}
-            onNodesChange={onNodesChange} elementsSelectable={false} nodesDraggable={editable}
-            nodesConnectable={editable} onNodeClick={(_event, node) => onSelect?.(node.id)}
-            onEdgeClick={(_event, edge) => onEdgeSelect?.(edge.id)}
-            onPaneClick={() => onSelect?.(null)}
-            onNodeDragStop={(_event, node) => onMove?.(node.id, {
-              x: Math.max(0, Math.round(node.position.x)),
-              y: Math.max(0, Math.round(node.position.y)),
-            })}
-            onConnect={connection => onConnect?.(connection.source, connection.target)}
-            fitView fitViewOptions={{ padding: 0.16, maxZoom: 1 }} minZoom={0.1} maxZoom={1.8}
-            aria-label={editable ? '構成図を編集' : 'AWS リソースの論理構成'}>
-            <Background color="#c9d4e8" gap={18} />
-            <Controls showInteractive={false} aria-label="構成図のズーム操作" />
-          </ReactFlow>
-        : <Center h="100%" p="lg"><Text c="dimmed">{emptyText ?? '部品を追加するか、Codex に構成案を相談してください。'}</Text></Center>}
-    </Card>
+    <TraceContext.Provider value={trace}>
+      <Card component="section" withBorder padding={0} className="workspace-diagram" data-compact={compact}
+        aria-label="AWS 構成キャンバス">
+        {architecture.resources.length
+          ? <ReactFlow nodes={nodes} nodeTypes={nodeTypes} edgeTypes={edgeTypes}
+              edges={architecture.connections.map(edge => {
+                const active = trace?.active === edge.id;
+                const included = trace?.route.includes(edge.id);
+                const color = active ? '#4154bd' : included ? '#168476' : '#6c7d96';
+                return {
+                  id: edge.id, type: trace ? 'traffic' : undefined,
+                  source: edge.source, target: edge.target, label: edge.label,
+                  markerEnd: { type: MarkerType.ArrowClosed, color },
+                  style: {
+                    stroke: !trace && selectedId === edge.id ? '#4154bd' : color,
+                    strokeWidth: active || included || selectedId === edge.id ? 3 : 1.5,
+                    strokeDasharray: edge.kind === 'association' ? '5 4' : undefined,
+                    opacity: trace?.route.length && !included ? 0.32 : 1,
+                  },
+                };
+              })}
+              onNodesChange={onNodesChange} elementsSelectable={false} nodesDraggable={editable}
+              nodesConnectable={editable} onNodeClick={(_event, node) => onSelect?.(node.id)}
+              onEdgeClick={(_event, edge) => onEdgeSelect?.(edge.id)}
+              onPaneClick={() => onSelect?.(null)}
+              onNodeDragStop={(_event, node) => onMove?.(node.id, {
+                x: Math.max(0, Math.round(node.position.x)),
+                y: Math.max(0, Math.round(node.position.y)),
+              })}
+              onConnect={connection => onConnect?.(connection.source, connection.target)}
+              fitView fitViewOptions={{ padding: 0.16, maxZoom: 1 }} minZoom={0.1} maxZoom={1.8}
+              aria-label={editable ? '構成図を編集' : 'AWS リソースの論理構成'}>
+              <Background color="#c9d4e8" gap={18} />
+              <Controls showInteractive={false} aria-label="構成図のズーム操作" />
+            </ReactFlow>
+          : <Center h="100%" p="lg"><Text c="dimmed">{emptyText ?? '部品を追加するか、Codex に構成案を相談してください。'}</Text></Center>}
+      </Card>
+    </TraceContext.Provider>
   );
 }

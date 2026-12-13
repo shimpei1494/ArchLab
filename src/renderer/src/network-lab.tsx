@@ -11,7 +11,7 @@ export function NetworkLab({ region }: { region: string }) {
   return (
     <Stack gap="lg">
       <div>
-        <Title order={1}>通信経路シミュレーション</Title>
+        <Title order={2}>IPv4 ルートの練習用サンプル</Title>
         <Text mt="xs" c="dimmed">東京（{region}）のプライベートサブネット内の EC2 を起点に、IPv4 の経路を比較します。</Text>
       </div>
       <Card withBorder padding="lg">

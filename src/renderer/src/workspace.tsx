@@ -10,6 +10,7 @@ import type { ArchitectureProposal } from '../../shared/codex';
 import { asWorkspace, projectContext, type Project, type WorkspaceUpdate } from '../../shared/project';
 import type { RepositoryInfo } from '../../shared/repository';
 import { AnalysisPanel, analysisView, RepositoryDialog, type Layer } from './repository';
+import { TrafficLab } from './traffic-lab';
 import { Conversation } from './conversation';
 import { autoArrange, WorkspaceDiagram } from './workspace-diagram';
 
@@ -24,6 +25,7 @@ export function Workspace({ project, onProject }: { project: Project; onProject:
   const [tab, setTab] = useState<string | null>('resources');
   const [proposal, setProposal] = useState<ArchitectureProposal | null>(null);
   const conversationPanel = useRef<HTMLDivElement>(null);
+  const [tracing, setTracing] = useState(false);
   const [showConversation, setShowConversation] = useState(false);
   const [arrangement, setArrangement] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -179,34 +181,39 @@ export function Workspace({ project, onProject }: { project: Project; onProject:
           <Badge variant="light" color={proposal ? 'indigo' : 'gray'}>{proposal ? '提案のプレビュー' : reference ? '分析・参照専用' : project.draft ? '編集中の下書き' : '保存済み'}</Badge>
         </Group>
         <Group gap="xs">
-          <Button variant="default" disabled={busy || !!proposal} onClick={() => void run(async () => {
-            if (!repository) {
-              if (!await window.repository.open(project.id)) return;
-              setRepository(await window.repository.info(project.id));
-            }
-            setScanning(true);
-          })}>{repository ? analysis ? '追加分析' : '分析を設定' : 'リポジトリを開く'}</Button>
-          <Button variant="default" onClick={() => setShowConversation(!showConversation)}>
-            {showConversation ? '会話を閉じる' : 'Codex に相談'}
+          <Button variant={tracing ? 'filled' : 'light'} disabled={busy} onClick={() => setTracing(!tracing)}>
+            {tracing ? '図に戻る' : '通信を試す'}
           </Button>
-          {!reference && <>
-            <Button variant="default" disabled={!editable || !architecture.resources.length}
-              onClick={() => void run(async () => {
-                const positions = await autoArrange(architecture);
-                if (await writeDraft({ ...architecture, positions })) setArrangement(value => value + 1);
-              })}>自動配置</Button>
-            <Button variant="default" disabled={!editable || !architecture.resources.length}
-              onClick={() => void run(async () => {
-                const result = await window.project.exportDrawio(request);
-                if (result === 'saved') setNotice({ color: 'green', text: '構成図を書き出しました。' });
-                if (result === 'stale') {
-                  onProject(await window.project.read(project.id));
-                  setNotice({ color: 'orange', text: '構成が更新されました。確認してから書き出してください。' });
-                }
-              })}>.drawio 書き出し</Button>
-            <Button disabled={!editable || !project.draft} onClick={() => void run(async () => {
-              handleUpdate(await window.project.saveDraft(request), '構成を変更履歴に保存しました。');
-            })}>構成を保存</Button>
+          {!tracing && <>
+            <Button variant="default" disabled={busy || !!proposal} onClick={() => void run(async () => {
+              if (!repository) {
+                if (!await window.repository.open(project.id)) return;
+                setRepository(await window.repository.info(project.id));
+              }
+              setScanning(true);
+            })}>{repository ? analysis ? '追加分析' : '分析を設定' : 'リポジトリを開く'}</Button>
+            <Button variant="default" onClick={() => setShowConversation(!showConversation)}>
+              {showConversation ? '会話を閉じる' : 'Codex に相談'}
+            </Button>
+            {!reference && <>
+              <Button variant="default" disabled={!editable || !architecture.resources.length}
+                onClick={() => void run(async () => {
+                  const positions = await autoArrange(architecture);
+                  if (await writeDraft({ ...architecture, positions })) setArrangement(value => value + 1);
+                })}>自動配置</Button>
+              <Button variant="default" disabled={!editable || !architecture.resources.length}
+                onClick={() => void run(async () => {
+                  const result = await window.project.exportDrawio(request);
+                  if (result === 'saved') setNotice({ color: 'green', text: '構成図を書き出しました。' });
+                  if (result === 'stale') {
+                    onProject(await window.project.read(project.id));
+                    setNotice({ color: 'orange', text: '構成が更新されました。確認してから書き出してください。' });
+                  }
+                })}>.drawio 書き出し</Button>
+              <Button disabled={!editable || !project.draft} onClick={() => void run(async () => {
+                handleUpdate(await window.project.saveDraft(request), '構成を変更履歴に保存しました。');
+              })}>構成を保存</Button>
+            </>}
           </>}
         </Group>
       </Group>
@@ -219,7 +226,7 @@ export function Workspace({ project, onProject }: { project: Project; onProject:
           setLayer('all');
           setFactId(null);
         }} />}
-      {repository && !proposal && <Group gap="sm" className="repo-toolbar">
+      {repository && !proposal && !tracing && <Group gap="sm" className="repo-toolbar">
         <Text fw={600} size="sm">{repository.name}</Text>
         {analysis && <>
           <Button size="xs" variant={reference ? 'subtle' : 'light'} onClick={() => setInspecting(false)}>編集中の構成</Button>
@@ -228,7 +235,8 @@ export function Workspace({ project, onProject }: { project: Project; onProject:
         </>}
       </Group>}
       {notice && <Alert role="status" color={notice.color}>{notice.text}</Alert>}
-      <div className="workspace-grid">
+      {tracing && <TrafficLab graph={displayed} icons={icons} focusId={focusId} key={proposal?.id ?? context.version} />}
+      <div className="workspace-grid" hidden={tracing}>
         <div className="workspace-main">
           <WorkspaceDiagram key={proposal?.id ?? (reference ? analysis?.id + layer + String(arranged) : null) ?? `${arrangement}-${displayed.resources.length === 0 ? 'empty' : 'diagram'}`}
             architecture={displayed} icons={icons} editable={editable} selectedId={focusId}
