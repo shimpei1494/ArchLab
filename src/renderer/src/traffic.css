@@ -5,6 +5,28 @@
   gap: 16px;
   align-items: start;
 }
+.workspace-diagram [data-down='true'] {
+  background: #fff1f3;
+  color: #a61e36;
+  outline: 2px dashed #cb344c;
+}
+.impact-targets {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: repeat(auto-fit, minmax(min(175px, 100%), 1fr));
+}
+.impact-targets button {
+  font: inherit;
+  font-size: 14px;
+  text-align: left;
+  border-radius: 10px;
+  border: 1px solid #dce2ed;
+  padding: 10px 14px;
+  overflow-wrap: anywhere;
+  background: white;
+  cursor: pointer;
+}
+.impact-targets button[aria-pressed='true'] { border-color: #4154bd; box-shadow: 0 0 0 1px #4154bd; }
 .traffic-stage { min-width: 0; }
 .traffic-packet {
   fill: none;

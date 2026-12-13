@@ -1,14 +1,15 @@
 import { Alert, Button, Card, Group, Stack, Text } from '@mantine/core';
 import { useState, type ReactNode } from 'react';
 import type { Connection, ResourceIcons, WorkspaceArchitecture } from '../../shared/architecture';
-import { WorkspaceDiagram } from './workspace-diagram';
+import { WorkspaceDiagram, type Trace } from './workspace-diagram';
 
 export type LabProps = { graph: WorkspaceArchitecture; icons?: ResourceIcons; focusId?: string | null };
 
-export function RoutePlayer({ graph, icons, path, settings, note, blocked, onTarget, routing, children }: LabProps & {
+export function RoutePlayer({ graph, icons, path, settings, note, blocked, onTarget, routing, outage, children }: LabProps & {
   path: Connection[];
   settings: ReactNode;
   routing?: boolean;
+  outage?: Trace['outage'];
   children?: ReactNode;
   note: string;
   blocked?: boolean;
@@ -30,7 +31,7 @@ export function RoutePlayer({ graph, icons, path, settings, note, blocked, onTar
     <div className="traffic-stage">
       <WorkspaceDiagram architecture={graph} icons={icons} routing={routing} editable={false}
         selectedId={active?.source ?? path.at(-1)?.target} onSelect={onTarget}
-        trace={{ route: path.map(edge => edge.id), active: active?.id, playing, sequence,
+        trace={{ outage, route: path.map(edge => edge.id), active: active?.id, playing, sequence,
           advance: () => move(step + 1, true) }} />
       <Group className="traffic-controls" justify="space-between">
         <Group gap="xs">

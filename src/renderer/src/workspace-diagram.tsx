@@ -10,7 +10,7 @@ import {
   diagramNodes, isGroup, resourceCatalog, type Point, type Resource, type ResourceIcons, type WorkspaceArchitecture,
 } from '../../shared/architecture';
 
-type CanvasNode = Node<{ resource: Resource; highlighted: boolean; icon?: string }, 'workspace'>;
+type CanvasNode = Node<{ resource: Resource; down?: boolean; highlighted: boolean; icon?: string }, 'workspace'>;
 const elk = new ELK();
 
 function ResourceNode({ data, isConnectable }: NodeProps<CanvasNode>) {
@@ -18,13 +18,13 @@ function ResourceNode({ data, isConnectable }: NodeProps<CanvasNode>) {
   const { color, mark, label } = resourceCatalog[resource.kind];
   const group = isGroup(resource.kind);
   return (
-    <div className={group ? 'workspace-group' : 'workspace-node'} data-highlighted={highlighted}
+    <div className={group ? 'workspace-group' : 'workspace-node'} data-highlighted={highlighted} data-down={data.down}
       style={{ borderColor: color }}>
       {!group && <Handle type="target" position={Position.Left} isConnectable={isConnectable} />}
       {data.icon ? <img className="workspace-service-icon" src={data.icon} alt="" draggable={false} />
         : <span className="workspace-service-mark" aria-hidden="true" style={{ backgroundColor: color }}>{mark}</span>}
       <div className="workspace-node-label">
-        <strong>{resource.name}</strong>
+        <strong>{data.down && '停止 ・ '}{resource.name}</strong>
         {resource.purpose || resource.name !== label
           ? <span>{resource.purpose || label}</span> : null}
       </div>
@@ -36,6 +36,7 @@ function ResourceNode({ data, isConnectable }: NodeProps<CanvasNode>) {
 const nodeTypes = { workspace: ResourceNode };
 
 export type Trace = {
+  outage?: { nodes: Set<string>; edges: Set<string> };
   route: string[];
   active?: string;
   playing: boolean;
@@ -100,6 +101,7 @@ export function WorkspaceDiagram({
   onMove?: (id: string, point: Point) => void;
   onConnect?: (source: string, target: string) => void;
 }) {
+  const down = trace?.outage?.nodes;
   const sourceNodes = useMemo(() => diagramNodes(architecture).map(({ resource, position, width, height }): CanvasNode => ({
     id: resource.id,
     type: 'workspace',
@@ -107,8 +109,8 @@ export function WorkspaceDiagram({
     position,
     width: routing ? 116 : width, height: routing ? 98 : height,
     dragHandle: isGroup(resource.kind) ? '.workspace-node-label' : undefined,
-    data: { resource, highlighted: selectedId === resource.id, icon: icons?.[resource.kind] },
-  })), [architecture, icons, selectedId, routing]);
+    data: { resource, down: down?.has(resource.id), highlighted: selectedId === resource.id, icon: icons?.[resource.kind] },
+  })), [architecture, icons, selectedId, routing, down]);
   const [nodes, setNodes, onNodesChange] = useNodesState(sourceNodes);
   useEffect(() => { setNodes(sourceNodes); }, [sourceNodes, setNodes]);
 
@@ -121,16 +123,17 @@ export function WorkspaceDiagram({
               edges={architecture.connections.map(edge => {
                 const active = trace?.active === edge.id;
                 const included = trace?.route.includes(edge.id);
-                const color = active ? '#4154bd' : included ? '#168476' : '#6c7d96';
+                const failed = trace?.outage?.edges.has(edge.id);
+                const color = failed ? '#cb344c' : active ? '#4154bd' : included ? '#168476' : '#6c7d96';
                 return {
                   id: edge.id, type: trace ? 'traffic' : undefined,
                   source: edge.source, target: edge.target, label: trace ? undefined : edge.label,
                   markerEnd: { type: MarkerType.ArrowClosed, color },
                   style: {
                     stroke: !trace && selectedId === edge.id ? '#4154bd' : color,
-                    strokeWidth: active || included || selectedId === edge.id ? 3 : 1.5,
-                    strokeDasharray: edge.kind === 'association' ? '5 4' : undefined,
-                    opacity: trace?.route.length && !included ? 0.32 : 1,
+                    strokeWidth: failed || active || included || selectedId === edge.id ? 3 : 1.5,
+                    strokeDasharray: failed ? '6 5' : edge.kind === 'association' ? '5 4' : undefined,
+                    opacity: !failed && trace?.route.length && !included ? 0.32 : 1,
                   },
                 };
               })}
