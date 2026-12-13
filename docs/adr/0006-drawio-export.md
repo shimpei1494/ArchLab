@@ -11,6 +11,7 @@
 - ArchLab の構成データとキャンバスの配置から、画面表示と出力ファイルを作る。構成画面では AWS サービスのアイコン、VPC・サブネットの枠、ラベル付きの接続線を使う。部品カタログに、画面で使うアイコンと draw.io で使う図形の対応を持たせる。 [AWS 公式アーキテクチャアイコン](https://aws.amazon.com/architecture/icons/) · [draw.io の AWS 図形ライブラリ](https://www.drawio.com/docs/diagram-types/aws-diagrams/)
 - キャンバスに表示中の下書きや保存済み構成を一つの `.drawio` ファイルに書き出す。初回は一ページの非圧縮 XML とし、部品、ラベル、位置、グループ、接続の端点を編集可能な要素として保持する。AWS サービスは対応する draw.io 内蔵図形を使い、カタログ外のサービスも名前付きの汎用図形として出力する。 [`.drawio` ファイル仕様](https://www.drawio.com/docs/reference/file-format/)
 - TypeScript の変換処理で構成と配置を `.drawio` の要素に対応づける。XML の組み立てには `xmlbuilder2` を第一候補とする。 [xmlbuilder2](https://oozcitak.github.io/xmlbuilder2/builder-functions.html)
+- [リポジトリ分析](0008-local-repository-analysis.md)から取り込んだ図にも同じ出力規則を使う。書き出すのは選択中の構成と配置で、根拠のパスやコード、会話履歴、個人のモデル設定は付加しない。共有前に図中のラベルを確認できるようにする。
 
 ## 代替案
 
