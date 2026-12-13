@@ -5,7 +5,7 @@ import { estimateNat, maxGB, rateDate, rates, routesFor, type EgressPlan } from 
 const dollars = new Intl.NumberFormat('en-US', {
   style: 'currency', currency: 'USD', minimumFractionDigits: 2, maximumFractionDigits: 3,
 });
-const usd = (millis: number) => dollars.format(millis / 1000);
+export const usd = (millis: number) => dollars.format(millis / 1000);
 type Input = number | string;
 
 function Quantity({ label, unit, value, change }: {

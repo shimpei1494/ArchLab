@@ -50,6 +50,32 @@ test('compares paths before and after an outage on the active diagram', async ()
     await expect(page.getByText(/4 件中 1 件の経路が消失/)).toBeVisible();
     await click('通信を再生');
     await expect(page.getByRole('status')).toContainText('ここで停止');
+    await click('学習課題');
+    const answer = async (name: string) => {
+      await page.getByRole('radio', {name, exact:true}).check();
+      await click('答えと理由を確認');
+    };
+    await expect(page.getByRole('button', {name:'答えと理由を確認'})).toBeDisabled();
+    await answer('別の経路が残る');
+    await expect(page.getByText('もう一歩です')).toBeVisible();
+    await expect(page.getByText(/元の経路は React → EC2 → DynamoDB/)).toBeVisible();
+    await click('次の課題');
+    await answer('DynamoDB Gateway Endpoint');
+    await expect(page.getByText('正解です')).toBeVisible();
+    await click('次の課題');
+    await answer('一致するルートなし');
+    await expect(page.getByText(/プレフィックスリストに含まれません/)).toBeVisible();
+    await click('次の課題');
+    await answer('$62.00');
+    await expect(page.getByText(/小計は \$113.46 から \$51.46/)).toBeVisible();
+    await click('次の課題');
+    await answer('経路がなくなる');
+    await click('次の課題');
+    await answer('経路がなくなる');
+    await click('結果を見る');
+    await expect(page.getByText('6 問中 5 問正解')).toBeVisible();
+    await click('もう一度挑戦');
+    await expect(page.getByText('正解 0 問')).toBeVisible();
     expect((await page.evaluate(() => window.project.read())).draft).toBeNull();
   } finally {
     await app.close();

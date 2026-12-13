@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { isGroup } from '../../shared/architecture';
 import { dependencyPaths, traceOrigins } from '../../shared/traffic';
 import { RoutePlayer, type LabProps } from './route-player';
+import { Lessons } from './lessons';
 import { OutageLab } from './outage-lab';
 import { NetworkLab } from './network-lab';
 import { egressSources } from '../../shared/egress';
@@ -10,22 +11,22 @@ import { autoArrange } from './workspace-diagram';
 import './traffic.css';
 
 export function TrafficLab({ startNetwork, sample, ...props }: LabProps & { startNetwork?: boolean; sample?: boolean }) {
-  const [mode, setMode] = useState<'flow' | 'network' | 'outage'>(startNetwork ? 'network' : 'flow');
+  const [mode, setMode] = useState<'flow' | 'network' | 'outage' | 'lessons'>(startNetwork ? 'network' : 'flow');
   return <Stack gap="sm">
     <Group justify="space-between">
       <Group gap="xs" role="group" aria-label="シミュレーションの種類">
-        {(['flow', 'network', 'outage'] as const).map(key =>
+        {(['flow', 'network', 'outage', 'lessons'] as const).map(key =>
           <Button key={key} aria-pressed={mode === key} variant={mode === key ? 'filled' : 'default'} onClick={() => setMode(key)}>
-            {{ flow: '処理の流れ', network: 'IPv4 経路と料金', outage: '障害を試す' }[key]}
+            {{ flow: '処理の流れ', network: 'IPv4 経路と料金', outage: '障害を試す', lessons: '学習課題' }[key]}
           </Button>)}
       </Group>
       <Badge variant="light" color="gray">シミュレーション ・ 保存なし</Badge>
     </Group>
-    {mode === 'network' ? <NetworkLab {...props} sample={sample} sources={egressSources(props.graph)} /> : <DependencyLab {...props} outage={mode === 'outage'} />}
+    {mode === 'network' ? <NetworkLab {...props} sample={sample} sources={egressSources(props.graph)} /> : <DependencyLab {...props} lessons={mode === 'lessons'} outage={mode === 'outage'} />}
   </Stack>;
 }
 
-function DependencyLab({ graph, icons, focusId, outage }: LabProps & { outage: boolean }) {
+function DependencyLab({ graph, icons, focusId, outage, lessons }: LabProps & { outage: boolean; lessons: boolean }) {
   const senders = traceOrigins(graph);
   const [layout, setLayout] = useState(graph.positions.length || !senders.length ? graph : null);
   useEffect(() => {
@@ -45,6 +46,7 @@ function DependencyLab({ graph, icons, focusId, outage }: LabProps & { outage: b
   const destinations = graph.resources.filter(node => !isGroup(node.kind) && node.id !== source);
   if (!senders.length) return <Alert>通信をたどるには、部品どうしを「依存関係」で接続してください。関連付けは対象外です。</Alert>;
   if (!layout) return <Text>構成図を配置しています…</Text>;
+  if (lessons) return <Lessons graph={layout} icons={icons} focusId={focusId} />;
   if (outage) return <OutageLab graph={layout} icons={icons} focusId={focusId} source={source}
     setSource={next => { setSource(next); setTarget([...dependencyPaths(graph, next).keys()].at(-1)); }} />;
   return <RoutePlayer key={JSON.stringify([source, target])} graph={layout} icons={icons} path={path ?? []}
