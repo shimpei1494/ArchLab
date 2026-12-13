@@ -27,4 +27,12 @@ export const conversationTurns = sqliteTable('conversation_turns', {
   question: text('question').notNull(),
   answer: text('answer').notNull(),
   createdAt: text('created_at').notNull(),
+  draftVersion: text('draft_version'),
 }, table => [index('conversation_turns_revision_idx').on(table.revisionId)]);
+
+export const architectureDrafts = sqliteTable('architecture_drafts', {
+  projectId: integer('project_id').primaryKey().references(() => projects.id),
+  baseRevisionId: integer('base_revision_id').notNull().references(() => revisions.id),
+  version: text('version').notNull(),
+  architecture: text('architecture').notNull(),
+});

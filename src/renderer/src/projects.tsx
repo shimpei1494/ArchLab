@@ -57,13 +57,19 @@ export function Projects({ active, onOpen }: { active: number; onOpen: (project:
       <Card withBorder padding="lg">
         <form onSubmit={event => {
           event.preventDefault();
-          if (name.trim()) void open(() => window.project.create(name), 'プロジェクトを作成できませんでした。');
+          if (name.trim()) void open(() => window.project.create(name, true), 'プロジェクトを作成できませんでした。');
         }}>
           <Stack>
             <Title order={2}>新規プロジェクト</Title>
             <TextInput label="プロジェクト名" value={name} maxLength={80} disabled={busy}
               onChange={event => setName(event.currentTarget.value)} required />
-            <Button type="submit" disabled={busy || !name.trim()} style={{ alignSelf: 'start' }}>初期構成から作成</Button>
+            <Group>
+              <Button type="submit" disabled={busy || !name.trim()}>空の構成から作成</Button>
+              <Button type="button" variant="default" disabled={busy || !name.trim()}
+                onClick={() => void open(() => window.project.create(name), 'プロジェクトを作成できませんでした。')}>
+                初期構成から作成
+              </Button>
+            </Group>
           </Stack>
         </form>
       </Card>

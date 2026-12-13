@@ -6,6 +6,7 @@ import { Projects } from './projects';
 import { GenerationHistory } from './generation-history';
 import { GenerativeUi } from './generative-ui';
 import { Conversation } from './conversation';
+import { Workspace } from './workspace';
 import {
   Alert, Badge, Button, Card, createTheme, Group, MantineProvider, Modal,
   Stack, Text, Title,
@@ -16,7 +17,7 @@ import {
 import { atom, useAtom, useAtomValue } from 'jotai';
 import { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import type { Project, Proposal } from '../../shared/project';
+import { projectContext, type Project, type Proposal } from '../../shared/project';
 
 const projectAtom = atom<Project | null>(null);
 const activeProjectKey = 'archlab.active-project';
@@ -54,7 +55,7 @@ function Shell() {
           <Link to="/conversation">会話</Link>
           <Link to="/history">変更履歴</Link>
         </nav>
-        {project && <Badge variant="light" color="gray">{project.architecture.region}</Badge>}
+        {project && <Badge variant="light" color="gray">{projectContext(project).architecture.region}</Badge>}
       </header>
       <main className="content">
         {project ? <Outlet key={project.id} /> : loadFailed ? (
@@ -69,10 +70,33 @@ function Shell() {
 
 function Overview() {
   const [project, setProject] = useAtom(projectAtom);
+  const [editing, setEditing] = useState(false);
+  if (!project) return null;
+  if (!editing && !project.draft && project.architecture.schemaVersion === 1) {
+    return <LegacyOverview onEdit={() => setEditing(true)} />;
+  }
+  const { architecture, revisionId } = projectContext(project);
+  return (
+    <Stack gap="lg">
+      <div className="page-heading">
+        <Group justify="space-between" align="start">
+          <Title order={1}>{project.name}</Title>
+          <Badge variant="outline" color="gray">Revision {revisionId}</Badge>
+        </Group>
+        <Text mt="xs" c="dimmed">{architecture.region}</Text>
+      </div>
+      <Workspace project={project} onProject={next =>
+        setProject(current => current?.id === next.id ? next : current)} />
+    </Stack>
+  );
+}
+
+function LegacyOverview({ onEdit }: { onEdit: () => void }) {
+  const [project, setProject] = useAtom(projectAtom);
   const [proposal, setProposal] = useState<Proposal | null>(null);
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState<{ color: string; text: string } | null>(null);
-  if (!project) return null;
+  if (!project || project.architecture.schemaVersion !== 1) return null;
   const { architecture, revisions } = project;
   const wafEnabled = architecture.frontend.wafEnabled;
 
@@ -98,7 +122,10 @@ function Overview() {
       <div className="page-heading">
         <Group justify="space-between" align="start">
           <Title order={1}>{project.name}</Title>
-          <Badge variant="outline" color="gray">Revision {revisions[0].id}</Badge>
+          <Group gap="sm">
+            <Badge variant="outline" color="gray">Revision {revisions[0].id}</Badge>
+            <Button onClick={onEdit}>構成を編集・相談</Button>
+          </Group>
         </Group>
         <Text mt="xs" c="dimmed">東京（{architecture.region}）の AWS アーキテクチャ</Text>
       </div>

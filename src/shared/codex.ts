@@ -1,16 +1,6 @@
 import * as v from 'valibot';
-import { projectIdSchema } from './project';
-
-export const codexChannels = {
-  generate: 'codex:generate-waf-form',
-  cancel: 'codex:cancel-generation',
-  preview: 'codex:generation-preview',
-  history: 'codex:generation-history',
-  ask: 'codex:ask-project',
-  conversation: 'codex:conversation',
-  conversationPreview: 'codex:conversation-preview',
-  cancelConversation: 'codex:cancel-conversation',
-} as const;
+import type { WorkspaceArchitecture } from './architecture';
+import { contextVersionSchema, projectIdSchema, type WorkspaceUpdate } from './project';
 
 export type CodexFailure =
   | { status: 'cancelled' | 'login-required' | 'unavailable' }
@@ -19,10 +9,13 @@ export type CodexFailure =
 export type GenerationResult = { status: 'completed'; source: string } | CodexFailure;
 
 export const maxQuestionLength = 2000;
-export const conversationRequestSchema = v.strictObject({
+export const maxDesignQuestionLength = 8000;
+export const conversationRequestSchema = v.pipe(v.strictObject({
   projectId: projectIdSchema,
-  question: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(maxQuestionLength)),
-});
+  question: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(maxDesignQuestionLength)),
+  mode: v.optional(v.picklist(['explain', 'design'])),
+  version: v.optional(v.pipe(v.string(), v.check(value => contextVersionSchema.safeParse(value).success))),
+}), v.check(request => request.mode === 'design' || request.question.length <= maxQuestionLength));
 
 export type ConversationRequest = v.InferOutput<typeof conversationRequestSchema>;
 
@@ -32,9 +25,18 @@ export type ConversationTurn = {
   question: string;
   answer: string;
   createdAt: string;
+  draftVersion: string | null;
 };
 
-export type ConversationResult = { status: 'completed'; turn: ConversationTurn } | CodexFailure;
+export type ArchitectureProposal = {
+  id: string;
+  version: string;
+  architecture: WorkspaceArchitecture;
+};
+export type ConversationResult =
+  | { status: 'completed'; turn: ConversationTurn; proposal?: ArchitectureProposal }
+  | { status: 'stale' }
+  | CodexFailure;
 
 export type FormGeneration = {
   id: number;
@@ -52,4 +54,5 @@ export interface CodexApi {
   conversation(projectId: number): Promise<ConversationTurn[]>;
   cancelConversation(): Promise<void>;
   onConversationPreview(listener: (source: string) => void): () => void;
+  acceptArchitecture(projectId: number, id: string): Promise<WorkspaceUpdate>;
 }

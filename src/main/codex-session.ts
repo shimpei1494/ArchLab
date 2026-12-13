@@ -17,7 +17,9 @@ const envelope = v.object({
 
 export async function runCodexTurn(
   workspace: string, codexHome: string, signal: AbortSignal, preview: (source: string) => void,
-  { prompt, outputLimit, instructions }: { prompt: string; outputLimit: number; instructions?: string },
+  { prompt, outputLimit, instructions, outputSchema }: {
+    prompt: string; outputLimit: number; instructions?: string; outputSchema?: object;
+  },
 ): Promise<GenerationResult> {
   if (signal.aborted) return { status: 'cancelled' };
   mkdirSync(workspace, { recursive: true, mode: 0o700 });
@@ -134,6 +136,7 @@ export async function runCodexTurn(
     const { turn } = v.parse(v.object({ turn: idSchema }), await request('turn/start', {
       threadId,
       input: [{ type: 'text', text_elements: [], text: prompt }],
+      outputSchema,
     }));
     turnId = turn.id;
     stage = 'turn/completed';

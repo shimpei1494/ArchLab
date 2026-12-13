@@ -1,11 +1,17 @@
 import { app, BrowserWindow, dialog, ipcMain, type IpcMainInvokeEvent } from 'electron';
+import { randomUUID } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
+import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { codexChannels, conversationRequestSchema, type CodexFailure } from '../shared/codex';
+import { architectureReplyJsonSchema, architectureReplySchema, resourceCatalog, workspaceArchitectureSchema } from '../shared/architecture';
+import { conversationRequestSchema, type ArchitectureProposal, type CodexFailure } from '../shared/codex';
+import { codexChannels, projectChannels } from '../shared/ipc';
 import { runCodexTurn } from './codex-session';
+import { encodeDrawio } from './drawio';
+import { importIcons, readIcons } from './architecture-icons';
 import * as v from 'valibot';
-import { projectChannels, projectIdSchema } from '../shared/project';
+import { asWorkspace, projectContext, projectIdSchema, workspaceContextSchema } from '../shared/project';
 import { openProjectStore } from './project-store';
 
 async function start() {
@@ -39,13 +45,55 @@ async function start() {
     assertSender(event);
     return store.list();
   });
-  ipcMain.handle(projectChannels.create, (event, name: unknown) => {
+  ipcMain.handle(projectChannels.create, (event, name: unknown, empty: unknown) => {
     assertSender(event);
-    return store.create(name);
+    return store.create(name, empty);
   });
   ipcMain.handle(projectChannels.apply, (event, proposal: unknown) => {
     assertSender(event);
     return store.apply(proposal);
+  });
+  ipcMain.handle(projectChannels.updateDraft, (event, input: unknown) => {
+    assertSender(event);
+    return store.updateDraft(input);
+  });
+  ipcMain.handle(projectChannels.saveDraft, (event, input: unknown) => {
+    assertSender(event);
+    return store.saveDraft(input);
+  });
+  ipcMain.handle(projectChannels.exportDrawio, async (event, input: unknown) => {
+    assertSender(event);
+    const { projectId, version } = workspaceContextSchema.parse(input);
+    const project = store.read(projectId);
+    const context = projectContext(project);
+    if (context.version !== version) return 'stale';
+    if (!window) throw new Error('Window is closed');
+    const filename = project.name.replace(/[<>:"/\\|?*\x00-\x1f]/g, '_').trim() || 'architecture';
+    const result = await dialog.showSaveDialog(window, {
+      title: '構成図を書き出す',
+      defaultPath: `${filename}.drawio`,
+      filters: [{ name: 'draw.io', extensions: ['drawio'] }],
+    });
+    if (result.canceled || !result.filePath) return 'cancelled';
+    await writeFile(result.filePath, encodeDrawio(project.name, asWorkspace(context.architecture)), 'utf8');
+    return 'saved';
+  });
+  const iconCache = join(dataPath, 'aws-icons');
+  ipcMain.handle(projectChannels.readIcons, event => {
+    assertSender(event);
+    return readIcons(iconCache);
+  });
+  ipcMain.handle(projectChannels.importIcons, async event => {
+    assertSender(event);
+    if (!window) throw new Error('Window is closed');
+    const result = await dialog.showOpenDialog(window, {
+      title: '展開した AWS Architecture Icons のフォルダを選択',
+      properties: ['openDirectory'],
+    });
+    const [directory] = result.filePaths;
+    if (result.canceled || !directory) return { status: 'cancelled' };
+    if (!await importIcons(directory, iconCache)) return { status: 'missing' };
+    return { status: 'imported', icons: await readIcons(iconCache) };
   });
 
   ipcMain.handle(codexChannels.history, (event, id: unknown) => {
@@ -60,9 +108,10 @@ async function start() {
 
   type CodexTask = 'form' | 'conversation';
   let activeCodex: { kind: CodexTask; controller: AbortController } | undefined;
+  const pendingProposals = new Map<number, ArchitectureProposal>();
 
   async function executeCodex<T>(event: IpcMainInvokeEvent, kind: CodexTask, prepare: () => {
-    prompt: string; outputLimit: number; instructions?: string; save: (source: string) => T;
+    prompt: string; outputLimit: number; instructions?: string; outputSchema?: object; save: (source: string) => T;
   }): Promise<T | CodexFailure> {
     if (activeCodex) return { status: 'failed', stage: 'busy' };
     const controller = new AbortController();
@@ -75,7 +124,7 @@ async function start() {
         join(app.getAppPath(), '.archlab-poc', 'codex'),
         controller.signal,
         source => {
-          if (!controller.signal.aborted && !event.sender.isDestroyed()) {
+          if (!options.outputSchema && !controller.signal.aborted && !event.sender.isDestroyed()) {
             event.sender.send(channel, source);
           }
         }, options,
@@ -110,27 +159,80 @@ async function start() {
   });
   ipcMain.handle(codexChannels.ask, (event, input: unknown) => {
     assertSender(event);
-    const { projectId, question } = v.parse(conversationRequestSchema, input);
+    const { projectId, question, mode, version } = v.parse(conversationRequestSchema, input);
+    const project = store.read(projectId);
+    const context = projectContext(project);
+    if (version !== undefined && version !== context.version) return { status: 'stale' };
     return executeCodex(event, 'conversation', () => {
-      const project = store.read(projectId);
-      const revisionId = project.revisions[0].id;
+      const { revisionId } = context;
+      const { positions, schemaVersion: _schemaVersion, ...graph } = asWorkspace(context.architecture);
       const recentTurns = store.listConversation(projectId, 6).map(turn => ({
         revisionId: turn.revisionId, question: turn.question, answer: turn.answer,
+        state: turn.draftVersion ? 'draft' : 'saved',
       }));
+      const design = mode === 'design';
+      const designInstructions = 'Return a concise message, assumptions, and a complete proposed graph, or null when clarification is needed. '
+        + 'Preserve the IDs, settings, and logical relationships of unchanged resources. If revising, modify only what the question asks for. '
+        + 'Use single-line names and labels, and short unique IDs containing ASCII letters, digits, hyphens, or underscores, starting with a letter or digit. '
+        + 'Use at most 48 resources and 96 connections. '
+        + 'Choose catalog types when available. Use aws-service and the full AWS service name for services outside the catalog. '
+        + 'Use external for users and external systems. Connections are logical dependencies or associations, not verified network routes. '
+        + 'A subnet can be placed in a VPC. EC2 and generic AWS services may be placed in a VPC or subnet. Only non-group nodes can be connection endpoints. '
+        + 'Use empty settings arrays for unknown values, and use the supplied catalog field keys for known ones. ';
+      const catalog = design ? Object.entries(resourceCatalog).map(([kind, definition]) => ({
+        kind, name: definition.label, settings: definition.settings.map(({ key, values, pattern }) => ({
+          key, values, pattern: pattern?.source,
+        })),
+      })) : undefined;
       return {
-        outputLimit: 8192,
+        outputLimit: design ? 96_000 : 8192,
+        outputSchema: design ? architectureReplyJsonSchema : undefined,
         instructions: 'Answer questions about the supplied ArchLab AWS design as a read-only architecture assistant. '
-          + 'Use the architecture as the current saved state and treat earlier exchanges as background, which may refer to older revisions. '
-          + 'State assumptions and distinguish design suggestions from the saved state. Respond in plain text in the language of the question. '
+          + 'Use the supplied architecture as the current context and treat earlier exchanges as background, which may refer to older revisions. '
           + 'Keep the answer concise. Do not call tools, modify resources, request credentials, or provide attack or exploit instructions. '
-          + 'If asked to apply a change, direct the user to ArchLab’s proposal approval flow.',
-        prompt: JSON.stringify({ revisionId, architecture: project.architecture, recentTurns, question }),
-        save(answer: string) {
-          const turn = store.saveConversationTurn(revisionId, question, answer);
-          return { status: 'completed', turn } as const;
+          + 'Answer in the language of the question. '
+          + (design ? designInstructions : 'Use plain text. State assumptions and distinguish suggestions from the current design.'),
+        prompt: JSON.stringify({
+          revisionId, state: project.draft ? 'draft' : 'saved',
+          architecture: design || context.architecture.schemaVersion === 2 ? graph : context.architecture,
+          catalog, recentTurns, question,
+        }),
+        save(source: string) {
+          let answer = source;
+          let proposal: ArchitectureProposal | undefined;
+          if (design) {
+            const parsed = architectureReplySchema.safeParse(parseJson(source));
+            if (!parsed.success) return { status: 'failed', stage: 'proposal/validate' } as const;
+            const reply = parsed.data;
+            answer = [reply.message, ...reply.assumptions.map(item => `前提　${item}`)].join('\n');
+            if (reply.proposal) {
+              const unchangedParents = new Map(graph.resources.map(node => [node.id, node.parentId]));
+              const proposed = workspaceArchitectureSchema.safeParse({
+                ...reply.proposal,
+                schemaVersion: 2,
+                positions: positions.filter(position => reply.proposal?.resources.some(node =>
+                  node.id === position.id && node.parentId === unchangedParents.get(node.id))),
+              });
+              if (!proposed.success) return { status: 'failed', stage: 'proposal/validate' } as const;
+              proposal = { id: randomUUID(), version: context.version, architecture: proposed.data };
+            }
+          }
+          const turn = store.saveConversationTurn(revisionId, question, answer, project.draft?.version);
+          if (design) pendingProposals.delete(projectId);
+          if (proposal) pendingProposals.set(projectId, proposal);
+          return { status: 'completed', turn, proposal } as const;
         },
       };
     });
+  });
+  ipcMain.handle(codexChannels.acceptArchitecture, (event, projectInput: unknown, proposalId: unknown) => {
+    assertSender(event);
+    const projectId = v.parse(projectIdSchema, projectInput);
+    const proposal = pendingProposals.get(projectId);
+    if (!proposal || proposal.id !== proposalId) return { status: 'stale', project: store.read(projectId) };
+    const result = store.updateDraft({ projectId, version: proposal.version, architecture: proposal.architecture });
+    pendingProposals.delete(projectId);
+    return result;
   });
   ipcMain.handle(codexChannels.cancel, (event) => {
     assertSender(event);
@@ -174,6 +276,14 @@ async function start() {
   app.on('activate', () => { void openWindow().catch(showStartupError); });
   app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
   await openWindow();
+}
+
+function parseJson(source: string): unknown {
+  try {
+    return JSON.parse(source);
+  } catch {
+    return undefined;
+  }
 }
 
 function showStartupError(error: unknown) {

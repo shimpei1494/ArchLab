@@ -1,18 +1,24 @@
+import { randomUUID } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { asc, desc, eq } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-sqlite';
 import { migrate } from 'drizzle-orm/node-sqlite/migrator';
 import * as v from 'valibot';
+import { createWorkspace, workspaceArchitectureSchema } from '../shared/architecture';
 import {
   architectureSchema,
   initialArchitecture,
   projectIdSchema,
   projectNameSchema,
+  projectContext,
   proposalSchema,
+  updateDraftSchema,
+  workspaceContextSchema,
   type ApplyResult,
   type Project,
+  type WorkspaceUpdate,
 } from '../shared/project';
-import { conversationTurns, formGenerations, projects, revisions } from './schema';
+import { architectureDrafts, conversationTurns, formGenerations, projects, revisions } from './schema';
 
 export function openProjectStore(path: string, migrationsFolder: string) {
   const connection = new DatabaseSync(path);
@@ -21,12 +27,12 @@ export function openProjectStore(path: string, migrationsFolder: string) {
     const db = drizzle({ client: connection });
     if (migrate(db, { migrationsFolder })) throw new Error('Failed to initialize ArchLab migrations');
 
-    function insertInitialRevision(query: Pick<typeof db, 'insert'>, projectId: number) {
+    function insertInitialRevision(query: Pick<typeof db, 'insert'>, projectId: number, empty = false) {
       query.insert(revisions).values({
         projectId,
-        architecture: JSON.stringify(initialArchitecture),
+        architecture: JSON.stringify(empty ? createWorkspace() : initialArchitecture),
         createdAt: new Date().toISOString(),
-        description: '東京リージョンの初期構成を作成',
+        description: empty ? '空の構成を作成' : '東京リージョンの初期構成を作成',
       }).run();
     }
 
@@ -50,9 +56,15 @@ export function openProjectStore(path: string, migrationsFolder: string) {
       }).from(revisions).where(inProject).orderBy(desc(revisions.id)).all();
       const [head, ...older] = history;
       if (!head || head.id !== current.id) throw new Error('Inconsistent project history');
+      const raw: unknown = JSON.parse(current.architecture);
+      const legacy = v.safeParse(architectureSchema, raw);
+      const draft = query.select().from(architectureDrafts).where(eq(architectureDrafts.projectId, project.id)).get();
+      if (draft && draft.baseRevisionId !== current.id) throw new Error('Draft belongs to a different revision');
       return {
-        ...project,
-        architecture: v.parse(architectureSchema, JSON.parse(current.architecture)),
+        id: project.id,
+        name: project.name,
+        architecture: legacy.success ? legacy.output : workspaceArchitectureSchema.parse(raw),
+        draft: draft ? { version: draft.version, architecture: workspaceArchitectureSchema.parse(JSON.parse(draft.architecture)) } : null,
         revisions: [head, ...older],
       };
     }
@@ -63,12 +75,45 @@ export function openProjectStore(path: string, migrationsFolder: string) {
         return db.transaction(tx => readProject(tx, id));
       },
       list: () => db.select().from(projects).orderBy(asc(projects.id)).all(),
-      create(input: unknown) {
+      create(input: unknown, empty: unknown = false) {
         const name = v.parse(projectNameSchema, input);
+        const blank = v.parse(v.boolean(), empty);
         return db.transaction(tx => {
           const project = tx.insert(projects).values({ name }).returning({ id: projects.id }).get();
-          insertInitialRevision(tx, project.id);
+          insertInitialRevision(tx, project.id, blank);
           return readProject(tx, project.id);
+        }, { behavior: 'immediate' });
+      },
+      updateDraft(input: unknown): WorkspaceUpdate {
+        const { projectId, version, architecture } = updateDraftSchema.parse(input);
+        return db.transaction(tx => {
+          const project = readProject(tx, projectId);
+          if (projectContext(project).version !== version) return { status: 'stale', project };
+          const value = {
+            projectId,
+            baseRevisionId: project.revisions[0].id,
+            version: `draft-${randomUUID()}`,
+            architecture: JSON.stringify(architecture),
+          };
+          tx.insert(architectureDrafts).values(value)
+            .onConflictDoUpdate({ target: architectureDrafts.projectId, set: value }).run();
+          return { status: 'updated', project: readProject(tx, projectId) };
+        }, { behavior: 'immediate' });
+      },
+      saveDraft(input: unknown): WorkspaceUpdate {
+        const { projectId, version } = workspaceContextSchema.parse(input);
+        return db.transaction(tx => {
+          const project = readProject(tx, projectId);
+          if (!project.draft || project.draft.version !== version) return { status: 'stale', project };
+          tx.insert(revisions).values({
+            projectId,
+            parentId: project.revisions[0].id,
+            architecture: JSON.stringify(project.draft.architecture),
+            createdAt: new Date().toISOString(),
+            description: '構成キャンバスの下書きを保存',
+          }).run();
+          tx.delete(architectureDrafts).where(eq(architectureDrafts.projectId, projectId)).run();
+          return { status: 'updated', project: readProject(tx, projectId) };
         }, { behavior: 'immediate' });
       },
       apply(input: unknown): ApplyResult {
@@ -76,7 +121,9 @@ export function openProjectStore(path: string, migrationsFolder: string) {
         return db.transaction((tx) => {
           const project = readProject(tx, proposal.projectId);
           const current = project.revisions[0];
-          if (current.id !== proposal.baseRevision) return { status: 'stale', project };
+          if (current.id !== proposal.baseRevision || project.draft || project.architecture.schemaVersion !== 1) {
+            return { status: 'stale', project };
+          }
           if (project.architecture.frontend.wafEnabled) return { status: 'already-enabled', project };
           const architecture = {
             ...project.architecture,
@@ -110,9 +157,9 @@ export function openProjectStore(path: string, migrationsFolder: string) {
           .orderBy(desc(formGenerations.id))
           .all();
       },
-      saveConversationTurn(revisionId: number, question: string, answer: string) {
+      saveConversationTurn(revisionId: number, question: string, answer: string, draftVersion: string | null = null) {
         return db.insert(conversationTurns).values({
-          revisionId, question, answer, createdAt: new Date().toISOString(),
+          revisionId, question, answer, draftVersion, createdAt: new Date().toISOString(),
         }).returning().get();
       },
       listConversation(input: unknown, recentLimit?: number) {
@@ -123,6 +170,7 @@ export function openProjectStore(path: string, migrationsFolder: string) {
           question: conversationTurns.question,
           answer: conversationTurns.answer,
           createdAt: conversationTurns.createdAt,
+          draftVersion: conversationTurns.draftVersion,
         }).from(conversationTurns)
           .innerJoin(revisions, eq(conversationTurns.revisionId, revisions.id))
           .where(eq(revisions.projectId, id));

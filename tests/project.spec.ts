@@ -1,4 +1,4 @@
-import { cpSync, mkdtempSync, rmSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -268,6 +268,7 @@ test('streams and restores a project conversation without applying changes', asy
       await expect(transcript.getByText(initialQuestion)).toBeVisible();
       await expect(transcript.locator('b')).toHaveCount(0);
       const project = await page.evaluate(() => window.project.read());
+      if (project.architecture.schemaVersion !== 1) throw new Error('Expected the sample architecture');
       expect(project.architecture.frontend.wafEnabled).toBe(false);
       expect(project.revisions).toHaveLength(1);
     } finally {
@@ -295,6 +296,143 @@ test('streams and restores a project conversation without applying changes', asy
       await expect(page.getByRole('heading', { name: '会話のない構成' })).toBeVisible();
       await page.getByRole('link', { name: '会話' }).click();
       await expect(page.getByText('このプロジェクトには会話履歴がありません。')).toBeVisible();
+    } finally {
+      await restarted.close();
+    }
+  } finally {
+    rmSync(profile, { recursive: true, force: true });
+  }
+});
+
+test('designs two projects, restores drafts and exports an editable draw.io document', async () => {
+  test.setTimeout(60_000);
+  test.skip(process.platform === 'win32', 'The CLI fixture uses a Unix shebang');
+  const profile = mkdtempSync(join(tmpdir(), 'archlab-workspace-e2e-'));
+  const launch = () => _electron.launch({
+    args: ['.', `--user-data-dir=${profile}`],
+    env: { ...process.env, ARCHLAB_CODEX_BIN: join(process.cwd(), 'tests/fixtures/codex-app-server.mjs') },
+    timeout: 15_000,
+  });
+  try {
+    const first = await launch();
+    try {
+      const page = await first.firstWindow();
+      await page.getByRole('link', { name: 'プロジェクト' }).click();
+      await page.getByRole('textbox', { name: 'プロジェクト名' }).fill('写真共有の設計');
+      await page.getByRole('button', { name: '空の構成から作成' }).click();
+      await expect(page.getByRole('heading', { name: '構成キャンバス' })).toBeVisible();
+      await page.getByRole('button', { name: 'Codex に相談' }).click();
+      const question = page.getByRole('textbox', { name: '質問' });
+      const generate = page.getByRole('button', { name: '構成案を作る' });
+      await question.fill('無効な構成をためす');
+      await generate.click();
+      await expect(page.getByText('Codex で回答を生成できませんでした（proposal/validate）。')).toBeVisible();
+      const approve = page.getByRole('button', { name: '承認して下書きに反映' });
+      await expect(approve).toHaveCount(0);
+
+      await question.fill('写真共有アプリを作りたい。');
+      await generate.click();
+      await expect(page.getByRole('heading', { name: '提案の変更点' })).toBeVisible();
+      await expect(page.getByText('追加　Amazon SQS（その他の AWS サービス）', { exact: true })).toBeVisible();
+      expect((await page.evaluate(() => window.project.read(2))).draft).toBeNull();
+      await approve.click();
+      await expect(page.getByText('提案を下書きに反映しました。')).toBeVisible();
+
+      const iconFolder = join(profile, 'fixture-icons');
+      const storageIcons = join(iconFolder, 'Architecture-Service-Icons_20261130', 'Arch_Storage', '48');
+      mkdirSync(storageIcons, { recursive: true });
+      const png = await first.evaluate(({ nativeImage }) => nativeImage
+        .createFromBitmap(Buffer.alloc(64 * 64 * 4, 255), { width: 64, height: 64 }).toPNG().toString('base64'));
+      writeFileSync(join(storageIcons, 'Arch_Amazon-Simple-Storage-Service_48.png'), Buffer.from(png, 'base64'));
+      await first.evaluate(({ dialog }, path) => {
+        dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [path] });
+      }, iconFolder);
+      await page.getByRole('tab', { name: '構成', exact: true }).click();
+      await page.getByRole('button', { name: 'AWS アイコンを読み込む' }).click();
+      await expect(page.locator('img.workspace-service-icon')).toHaveCount(1);
+
+      await page.getByRole('tab', { name: '部品' }).click();
+      await page.getByRole('combobox', { name: '編集する部品' }).click();
+      await page.getByRole('option', { name: 'Amazon SQS' }).click();
+      await expect(page.getByText('この部品の固有設定、経路、料金は未評価です。')).toBeVisible();
+      await page.getByRole('textbox', { name: '部品名' }).fill('Amazon SQS <画像>');
+      await page.getByRole('button', { name: '部品を更新' }).click();
+      await expect(page.getByText('下書きを保存しました。')).toBeVisible();
+
+      await page.getByRole('tab', { name: '接続' }).click();
+      await page.getByRole('combobox', { name: '編集する接続' }).click();
+      await page.getByRole('option', { name: /処理を開始/ }).click();
+      await page.getByRole('textbox', { name: '接続の用途' }).fill('キューを処理');
+      await page.getByRole('button', { name: '接続を更新' }).click();
+      await expect(page.getByText('キューを処理', { exact: true })).toBeVisible();
+    } finally {
+      await first.close();
+    }
+
+    const restarted = await launch();
+    try {
+      const page = await restarted.firstWindow();
+      await expect(page.getByRole('heading', { name: '写真共有の設計' })).toBeVisible();
+      await expect(page.getByText('編集中の下書き')).toBeVisible();
+      const canvas = page.getByRole('region', { name: 'AWS 構成キャンバス' });
+      await expect(canvas.getByText('Amazon SQS <画像>', { exact: true })).toBeVisible();
+
+      await page.getByRole('button', { name: 'Codex に相談' }).click();
+      await page.getByRole('textbox', { name: '質問' }).fill('図にどんな部品がある？');
+      await page.getByRole('button', { name: '説明を聞く' }).click();
+      await expect(page.getByText('現在の図に「写真 & 画像、Amazon SQS <画像>、サムネイル処理」があります。')).toBeVisible();
+
+      const stale = await page.evaluate(async () => {
+        const project = await window.project.read(2);
+        if (!project.draft) throw new Error('Missing draft');
+        return window.project.updateDraft({
+          projectId: project.id,
+          version: `revision-${project.revisions[0].id}`,
+          architecture: project.draft.architecture,
+        });
+      });
+      expect(stale.status).toBe('stale');
+
+      const filePath = join(profile, 'photos.drawio');
+      await restarted.evaluate(({ dialog }, path) => {
+        dialog.showSaveDialog = async () => ({ canceled: false, filePath: path });
+      }, filePath);
+      await page.getByRole('button', { name: '.drawio 書き出し' }).click();
+      await expect(page.getByText('構成図を書き出しました。')).toBeVisible();
+      const output = readFileSync(filePath, 'utf8');
+      expect(output).toContain('<mxGraphModel>');
+      expect(output).toContain('value="写真 &amp; 画像"');
+      expect(output).toContain('value="Amazon SQS &lt;画像');
+      expect(output).toContain('resIcon=mxgraph.aws4.s3;');
+      expect(output).toContain('source="resource-queue" target="resource-thumbnail"');
+      expect(output).toContain('value="キューを処理"');
+
+      await page.getByRole('button', { name: '構成を保存' }).click();
+      await expect(page.getByText('構成を変更履歴に保存しました。')).toBeVisible();
+      const saved = await page.evaluate(() => window.project.read(2));
+      expect(saved.draft).toBeNull();
+      expect(saved.architecture.schemaVersion).toBe(2);
+      expect(saved.revisions).toHaveLength(2);
+
+      await page.getByRole('link', { name: 'プロジェクト' }).click();
+      await page.getByRole('listitem').filter({ hasText: '東京リージョンの基本構成' })
+        .getByRole('button', { name: '開く' }).click();
+      await page.getByRole('button', { name: '構成を編集・相談' }).click();
+      await page.getByRole('button', { name: 'Codex に相談' }).click();
+      await page.getByRole('textbox', { name: '質問' }).fill('既存の EC2 と DynamoDB の構成を見直したい。');
+      await page.getByRole('button', { name: '構成案を作る' }).click();
+      await expect(page.getByText('追加　アプリサブネット')).toBeVisible();
+      await page.getByRole('button', { name: '承認して下書きに反映' }).click();
+      await expect(page.getByText('提案を下書きに反映しました。')).toBeVisible();
+      const legacy = await page.evaluate(() => window.project.read());
+      expect(legacy.architecture.schemaVersion).toBe(1);
+      expect(legacy.draft?.architecture.resources.find(node => node.id === 'ec2')?.parentId).toBe('subnet');
+      expect(legacy.draft?.architecture.resources.some(node => node.kind === 'dynamodb')).toBe(true);
+      await page.getByRole('button', { name: '.drawio 書き出し' }).click();
+      await expect(page.getByText('構成図を書き出しました。')).toBeVisible();
+      const grouped = readFileSync(filePath, 'utf8');
+      expect(grouped).toContain('id="resource-subnet" parent="resource-vpc"');
+      expect(grouped).toContain('id="resource-ec2" parent="resource-subnet"');
     } finally {
       await restarted.close();
     }

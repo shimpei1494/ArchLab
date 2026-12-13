@@ -11,6 +11,40 @@ const notify = (method, params) => send({ method, params: { threadId, turnId, ..
 
 let experimentalApi = false;
 
+function resource(id, kind, name, parentId = null) {
+  return { id, kind, name, purpose: '', parentId, settings: [] };
+}
+
+function design(architecture, question) {
+  if (question.includes('無効な構成')) {
+    return { message: '接続先のないモデル出力', assumptions: [], proposal: {
+      ...architecture, connections: [{ id: 'invalid', source: 'missing', target: 'other', label: '無効', kind: 'dependency' }],
+    } };
+  }
+  if (question.includes('写真共有')) {
+    return { message: '画像を保存し、キュー経由で処理する案です。', assumptions: ['後で公開範囲を確認します。'], proposal: {
+      region: architecture.region,
+      resources: [
+        resource('photos', 's3', '写真 & 画像'),
+        resource('queue', 'aws-service', 'Amazon SQS'),
+        resource('thumbnail', 'lambda', 'サムネイル処理'),
+      ],
+      connections: [
+        { id: 'notify', source: 'photos', target: 'queue', label: 'アップロード通知', kind: 'dependency' },
+        { id: 'consume', source: 'queue', target: 'thumbnail', label: '処理を開始', kind: 'dependency' },
+      ],
+    } };
+  }
+  return { message: '既存構成に VPC とサブネットを追加する案です。', assumptions: [], proposal: {
+    ...architecture,
+    resources: [
+      resource('vpc', 'vpc', '運用 VPC'),
+      resource('subnet', 'subnet', 'アプリサブネット', 'vpc'),
+      ...architecture.resources.map(node => node.kind === 'ec2' ? { ...node, parentId: 'subnet' } : node),
+    ],
+  } };
+}
+
 lines.on('line', line => {
   const { id, method, params } = JSON.parse(line);
   if (method === 'initialize') experimentalApi = params?.capabilities?.experimentalApi === true;
@@ -28,16 +62,20 @@ lines.on('line', line => {
   if (method === 'turn/start') {
     let source = form;
     if (params.input[0].text.startsWith('{')) {
-      const { architecture, revisionId, recentTurns } = JSON.parse(params.input[0].text);
-      const waf = architecture.frontend.wafEnabled ? '有効' : '無効';
-      source = `Revision ${revisionId} の WAF は${waf}です。`;
-      if (recentTurns.length) source += ` 前の質問「${recentTurns.at(-1).question}」を参照しました。`;
+      const { architecture, revisionId, recentTurns, question } = JSON.parse(params.input[0].text);
+      if (params.outputSchema) source = JSON.stringify(design(architecture, question));
+      else if (architecture.resources) source = `現在の図に「${architecture.resources.map(node => node.name).join('、')}」があります。`;
+      else {
+        const waf = architecture.frontend.wafEnabled ? '有効' : '無効';
+        source = `Revision ${revisionId} の WAF は${waf}です。`;
+        if (recentTurns.length) source += ` 前の質問「${recentTurns.at(-1).question}」を参照しました。`;
+      }
     }
     notify('item/agentMessage/delta', { itemId, delta: source });
     setTimeout(() => {
       notify('item/completed', { item: { type: 'agentMessage', text: source } });
       notify('turn/completed', { turn: { id: turnId, status: 'completed' } });
-    }, 2500);
+    }, params.outputSchema ? 150 : 2500);
   }
 
   if (result) send({ id, result });
