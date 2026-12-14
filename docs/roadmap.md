@@ -39,9 +39,12 @@ MIT での公開、無署名ビルドの配布、Codex CLI 同梱の有無は配
 - 部品・接続の停止を仮定し、消失した経路や別の経路が残る宛先を図で確認する。
 - 利用者の構成で障害の影響を予想し、対応する構成ではルート選択と NAT 料金も出題する。採点と解説はローカルで行う。
 
+次は AWS 構成図の階層配置と配線を改善する。AI 提案のプレビューと VPC 内の配置を優先し、候補の比較、手動位置の維持、大規模な図の表示、draw.io 出力へ順に広げる。
+
 - [ADR 0005 — 編集できる AWS 構成キャンバス](adr/0005-editable-architecture-workspace.md)
 - [ADR 0006 — AWS 構成図の draw.io 出力](adr/0006-drawio-export.md)
 - [ADR 0007 — Codex のモデル選択](adr/0007-codex-model-selection.md)
 - [ADR 0008 — ローカルリポジトリの分析](adr/0008-local-repository-analysis.md)
 - [ADR 0009 — 通信経路と NAT 料金の試算](adr/0009-traffic-simulation.md)
 - [ADR 0010 — プロジェクト内に複数の構成案を残す](adr/0010-designs.md)
+- [ADR 0011 — AWS 構成図の階層配置と接続線の自動調整](adr/0011-architecture-layout.md)

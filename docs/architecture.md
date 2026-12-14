@@ -36,6 +36,7 @@ Codex フォーム生成の完了応答は、生成開始時のリビジョン I
 
 - [ADR 0005 — 編集できる AWS 構成キャンバス](adr/0005-editable-architecture-workspace.md)
 - [ADR 0006 — AWS 構成図の draw.io 出力](adr/0006-drawio-export.md)
+- [ADR 0011 — AWS 構成図の階層配置と接続線の自動調整（実装予定）](adr/0011-architecture-layout.md)
 
 ## 通信経路シミュレーション
 
